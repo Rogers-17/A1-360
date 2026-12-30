@@ -35,4 +35,6 @@ npm run build
 npm run db:validate
 ```
 
+`npm test` runs the database tests too when `TEST_DATABASE_URL` is set (in `.env` or the shell) to a database whose name ends in `_test`. They empty that database's settings tables, so never point it at `a1360_dev`. Run tests through `npm test` (it passes `--root .`, which Windows needs when VS Code opens the folder as `c:\...`).
+
 Deploying: see [docs/deploy-hostinger.md](docs/deploy-hostinger.md).
