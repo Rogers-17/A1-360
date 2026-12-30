@@ -1,5 +1,5 @@
 import type { PrismaClient } from '../generated/prisma/client';
-import { isLocked, registerFailedSignIn } from '../auth/password-rules';
+import { AUTH_RULES, isLocked } from '../auth/password-rules';
 
 export type SignInGate =
   | { kind: 'unknown' }
@@ -21,12 +21,25 @@ export async function signInGate(db: PrismaClient, email: string, now: Date): Pr
   return { kind: 'open', userId: user.id };
 }
 
-/** Counts a wrong password; returns the lock end when this one locked the account. */
+/**
+ * Counts a wrong password; returns the lock end when this one locked the
+ * account. The count is incremented in the database (never read, then
+ * written), so parallel wrong guesses can't slip past the lock; only the
+ * request whose conditional update wins sets the lock.
+ */
 export async function recordFailedSignIn(db: PrismaClient, userId: string, now: Date): Promise<Date | null> {
-  const profile = await db.userProfile.findUnique({ where: { userId }, select: { failedSignIns: true } });
-  const next = registerFailedSignIn(profile?.failedSignIns ?? 0, now);
-  await db.userProfile.update({ where: { userId }, data: next });
-  return next.lockedUntil;
+  const { failedSignIns } = await db.userProfile.update({
+    where: { userId },
+    data: { failedSignIns: { increment: 1 } },
+    select: { failedSignIns: true },
+  });
+  if (failedSignIns < AUTH_RULES.maxFailedSignIns) return null;
+  const lockedUntil = new Date(now.getTime() + AUTH_RULES.lockoutMs);
+  const locked = await db.userProfile.updateMany({
+    where: { userId, failedSignIns: { gte: AUTH_RULES.maxFailedSignIns } },
+    data: { failedSignIns: 0, lockedUntil },
+  });
+  return locked.count > 0 ? lockedUntil : null;
 }
 
 export async function recordSuccessfulSignIn(db: PrismaClient, userId: string, now: Date): Promise<void> {
