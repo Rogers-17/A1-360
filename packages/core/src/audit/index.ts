@@ -1,4 +1,4 @@
-import type { PrismaClient } from '../generated/prisma/client';
+import type { Prisma, PrismaClient } from '../generated/prisma/client';
 
 /** Every action the audit log records. Add new ones here, not inline. */
 export const AUDIT_ACTIONS = [
@@ -14,6 +14,17 @@ export const AUDIT_ACTIONS = [
   'role.granted',
   'role.revoked',
   'role.updated',
+  // P1 settings
+  'company.updated',
+  'policy.changed',
+  'service_type.created',
+  'service_type.updated',
+  'question.added',
+  'question.moved',
+  'question.retired',
+  'status.created',
+  'status.updated',
+  'numbering.changed',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
@@ -26,6 +37,14 @@ export type AuditInput = {
   targetId?: string;
   ipAddress?: string | null;
   userAgent?: string | null;
+  /** Old and new values (only the fields that changed) and the reason given. */
+  details?: AuditDetails;
+};
+
+export type AuditDetails = {
+  before?: Record<string, unknown> | null;
+  after?: Record<string, unknown> | null;
+  reason?: string | null;
 };
 
 const clip = (value: string | null | undefined, max: number) =>
@@ -46,9 +65,29 @@ export async function audit(db: PrismaClient, entry: AuditInput): Promise<void> 
         targetId: entry.targetId ?? null,
         ipAddress: clip(entry.ipAddress, 64),
         userAgent: clip(entry.userAgent, 500),
+        ...(entry.details ? { details: entry.details as Prisma.InputJsonValue } : {}),
       },
     });
   } catch (error) {
     console.error('[audit] could not write entry', entry.action, (error as Error).message);
   }
+}
+
+/** The fields whose value differs, as `{ before, after }` holding only those fields. */
+export function diffFields<T extends Record<string, unknown>>(
+  before: T,
+  after: Partial<T>,
+): { before: Partial<T>; after: Partial<T>; changed: (keyof T)[] } {
+  const changed: (keyof T)[] = [];
+  const b: Partial<T> = {};
+  const a: Partial<T> = {};
+  for (const key of Object.keys(after) as (keyof T)[]) {
+    if (after[key] === undefined) continue;
+    if (JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null)) {
+      changed.push(key);
+      b[key] = before[key];
+      a[key] = after[key];
+    }
+  }
+  return { before: b, after: a, changed };
 }

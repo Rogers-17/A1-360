@@ -56,6 +56,7 @@ export function auditRoutes(deps: AppDeps): Router {
         targetType: row.targetType,
         targetId: row.targetId,
         ipAddress: row.ipAddress,
+        details: row.details ?? null,
       })),
       page: q.page,
       pageSize: PAGE_SIZE,
