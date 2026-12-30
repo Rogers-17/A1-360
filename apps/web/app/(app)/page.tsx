@@ -4,7 +4,7 @@ import { getMe } from '@/lib/server-api';
 
 export const metadata = { title: 'Home' };
 
-// Placeholder homes per role group (P0). Real widgets arrive with P10.
+// Placeholder homes per role group (P0). Real widgets arrive with P6.
 const HOMES: Record<HomeKind, { title: string; text: string }> = {
   executive: { title: 'Command view', text: 'Cash, approvals, projects and people across the whole business will show here.' },
   admin: { title: 'System administration', text: 'Users, roles, company settings and the audit log are managed from here.' },
