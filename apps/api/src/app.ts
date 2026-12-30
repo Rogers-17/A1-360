@@ -10,6 +10,7 @@ import { auditRoutes } from './routes/audit';
 import { authRoutes } from './routes/auth';
 import { cronRoutes } from './routes/cron';
 import { meRoutes } from './routes/me';
+import { settingsRoutes } from './routes/settings';
 
 export function createApp(deps: AppDeps): Express {
   const app = express();
@@ -37,6 +38,7 @@ export function createApp(deps: AppDeps): Express {
   app.use('/api/v1/auth', authRoutes(deps));
   app.use('/api/v1/me', meRoutes(deps));
   app.use('/api/v1/audit', auditRoutes(deps));
+  app.use('/api/v1/settings', settingsRoutes(deps));
 
   app.use(notFoundHandler);
   app.use(errorHandler);
