@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useState } from 'react';
 import type { ResolvedNavModule } from '@a1/core/auth';
 import { Icon, MODULE_ICON } from '@/components/ui/Icon';
+import { useCompactSidebar } from './useCompactSidebar';
 
 type Props = {
   modules: ResolvedNavModule[];
@@ -19,11 +20,11 @@ const isCurrent = (pathname: string, href: string) =>
 
 /**
  * Sidebar from the canvas: groups the user holds a permission in, each with
- * its built links. Collapses to icons on desktop.
+ * its built links. Collapses to an icon rail on desktop (remembered per browser).
  */
 export function Sidebar({ modules, roleLabel, inDrawer = false, onNavigate }: Props) {
   const pathname = usePathname();
-  const [compact, setCompact] = useState(false);
+  const [compact, setCompact] = useCompactSidebar();
   const activeKey = modules.find((m) => m.links.some((l) => isCurrent(pathname, l.href)))?.key;
   const [open, setOpen] = useState<Set<string>>(() => new Set(activeKey ? [activeKey] : []));
   const expanded = inDrawer || !compact;
@@ -116,7 +117,7 @@ export function Sidebar({ modules, roleLabel, inDrawer = false, onNavigate }: Pr
             type="button"
             className="g-btn"
             style={{ justifyContent: expanded ? 'flex-start' : 'center' }}
-            onClick={() => setCompact((c) => !c)}
+            onClick={() => setCompact(!compact)}
             aria-label={expanded ? 'Collapse menu' : 'Expand menu'}
           >
             <Icon name="collapse" />
