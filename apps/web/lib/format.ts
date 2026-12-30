@@ -16,3 +16,27 @@ export function roleLabel(roles: string[]): string {
   if (roles.length === 0) return 'No role';
   return roles.join(', ');
 }
+
+export function formatDate(day: string | null): string {
+  if (!day) return '—';
+  return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day.slice(0, 10)}T00:00:00Z`));
+}
+
+/** Two letters for an avatar without a photo: first and last name. */
+export function initials(name: string): string {
+  const parts = name.replace(/[[\]]/g, '').trim().split(/\s+/).filter(Boolean);
+  const first = parts[0]?.[0] ?? '?';
+  const last = parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? '') : '';
+  return (first + last).toUpperCase();
+}
+
+/** A query string from the values that are set, for links that keep the current filters. */
+export function queryString(values: Record<string, string | number | undefined | null>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) if (value !== undefined && value !== null && value !== '') params.set(key, String(value));
+  const text = params.toString();
+  return text ? `?${text}` : '';
+}
+
+/** One value from a page's search params (the first, when repeated). */
+export const firstParam = (value: string | string[] | undefined): string => (Array.isArray(value) ? (value[0] ?? '') : (value ?? ''));

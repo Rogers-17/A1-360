@@ -8,8 +8,8 @@ type Props = {
   body: string;
   confirmLabel: string;
   danger?: boolean;
-  /** Shows an optional "Reason" box; its text is passed to onConfirm. */
-  askReason?: boolean;
+  /** Shows a "Reason" box (optional, or 'required': 3 characters at least); its text is passed to onConfirm. */
+  askReason?: boolean | 'required';
   busy?: boolean;
   error?: string;
   onConfirm: (reason: string) => void;
@@ -23,6 +23,14 @@ type Props = {
 export function ConfirmDialog({ open, title, body, confirmLabel, danger, askReason, busy, error, onConfirm, onCancel }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [reason, setReason] = useState('');
+  // A fresh, empty reason each time the dialog opens (React's "adjust state on a prop change").
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setReason('');
+  }
+  const required = askReason === 'required';
+  const reasonOk = !required || reason.trim().length >= 3;
   const titleId = useId();
   const bodyId = useId();
 
@@ -54,8 +62,8 @@ export function ConfirmDialog({ open, title, body, confirmLabel, danger, askReas
         </p>
         {askReason && (
           <label className="field">
-            Reason (optional)
-            <textarea className="textarea" rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
+            {required ? 'Reason (required)' : 'Reason (optional)'}
+            <textarea className="textarea" rows={2} maxLength={300} required={required} value={reason} onChange={(e) => setReason(e.target.value)} />
             <span className="hint">Recorded in the audit log.</span>
           </label>
         )}
@@ -72,8 +80,8 @@ export function ConfirmDialog({ open, title, body, confirmLabel, danger, askReas
         <button
           type="button"
           className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`}
-          onClick={() => onConfirm(reason)}
-          disabled={busy}
+          onClick={() => onConfirm(reason.trim())}
+          disabled={busy || !reasonOk}
         >
           {busy ? 'Working…' : confirmLabel}
         </button>

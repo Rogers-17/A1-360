@@ -8,10 +8,19 @@ import { usePathname } from 'next/navigation';
  * holds a permission for are listed: absent, not disabled. Below 1024 px they
  * become a row that scrolls sideways.
  */
-export function SettingsNav({ links }: { links: { href: string; label: string }[] }) {
+export function SettingsNav({
+  links,
+  label = 'Settings sections',
+  row = false,
+}: {
+  links: { href: string; label: string }[];
+  label?: string;
+  /** Always a row (HR's section tabs), not a side list on wide screens. */
+  row?: boolean;
+}) {
   const pathname = usePathname();
   return (
-    <nav className="snav" aria-label="Settings sections">
+    <nav className={row ? 'snav snav-row' : 'snav'} aria-label={label}>
       {links.map((link) => (
         <Link
           key={link.href}
