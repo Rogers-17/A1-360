@@ -4,13 +4,13 @@ A1 360 is deployed **by hand**: you build a zip on your PC and upload it in hPan
 
 A1 360 runs as **two Node.js web apps** made from the same zip, plus one MySQL database:
 
-| Part | Address (example) | What it is |
+| Part | Address | What it is |
 |---|---|---|
-| Web | `app.<domain>` | Next.js pages. Passes `/api/*` on to the API. |
-| API | `api.<domain>` | Express REST API, sign-in, cron jobs. |
+| Web | `360.a1lib.com` | Next.js pages. Passes `/api/*` on to the API. |
+| API | `api.a1lib.com` | Express REST API, sign-in, cron jobs, staff photos. |
 | Database | hPanel → Databases | MySQL 8 |
 
-Staff only ever open `app.<domain>`. The domain is still open: replace `<domain>` once the CEO confirms it.
+Staff only ever open `https://360.a1lib.com`. Later: the customer portal at `portal.a1lib.com`, and the corporate site stays at `a1lib.com`. Addresses come from environment variables, never from the code. Pointing the subdomains at the apps (DNS) is done in hPanel by whoever holds that access, with approval.
 
 Field names below follow hPanel's Node.js app screens. If a name differs in your hPanel, use the closest match.
 
@@ -46,7 +46,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 
 You need one for `BETTER_AUTH_SECRET` and one for `CRON_SECRET`. Keep them in hPanel only, never in the zip, the repo or a chat.
 
-## 3. API app (`api.<domain>`), first time
+## 3. API app (`api.a1lib.com`), first time
 
 hPanel → **Websites → Add website → Node.js app** → **Upload your files** → choose the zip from step 0. Then:
 
@@ -60,16 +60,19 @@ hPanel → **Websites → Add website → Node.js app** → **Upload your files*
 |---|---|
 | `NODE_ENV` | `production` |
 | `DATABASE_URL` | from step 1 |
-| `APP_URL` | `https://app.<domain>` |
+| `APP_URL` | `https://360.a1lib.com` |
 | `BETTER_AUTH_SECRET` | from step 2 |
 | `CRON_SECRET` | from step 2 |
 | `TRUST_PROXY` | `true` (so the audit log shows staff IPs, not the web app's) |
 | `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_PASSWORD` | the first Admin (see step 5) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | the A-1 mailbox SMTP details, when ready |
+| `UPLOADS_DIR` | an absolute folder **outside** both app folders, e.g. `/home/USER/a1360-uploads` (see below) |
 
 Hostinger gives the app its port in `PORT`; the API uses it automatically.
 
-## 4. Web app (`app.<domain>`), first time
+**Staff photos (`UPLOADS_DIR`).** Profile photos are saved by the API on the Hostinger disk and are only sent to signed-in staff. Each deploy replaces the app folder, so the photos must live elsewhere: create the folder once over SSH (`mkdir -p ~/a1360-uploads && chmod 700 ~/a1360-uploads`), then put its full path (`echo ~/a1360-uploads` shows it) in `UPLOADS_DIR`. Include that folder in your backups. Photos are resized with `sharp`; Hostinger's `npm install` fetches the Linux build of it automatically.
+
+## 4. Web app (`360.a1lib.com`), first time
 
 Add a second Node.js app and upload **the same zip**:
 
@@ -80,7 +83,7 @@ Add a second Node.js app and upload **the same zip**:
 | Name | Value |
 |---|---|
 | `NODE_ENV` | `production` |
-| `API_INTERNAL_URL` | `https://api.<domain>` |
+| `API_INTERNAL_URL` | `https://api.a1lib.com` |
 
 `API_INTERNAL_URL` is read **at build time**. If you change it, rebuild the web app.
 
@@ -118,16 +121,17 @@ The CEO's real email goes only in hPanel and the SSH session, never in the repo 
 hPanel → **Advanced → Cron Jobs** → add a job every 15 minutes:
 
 ```
-curl -fsS -H "x-a1-cron-secret: YOUR_CRON_SECRET" https://api.<domain>/api/cron/health
+curl -fsS -H "x-a1-cron-secret: YOUR_CRON_SECRET" https://api.a1lib.com/api/cron/health
 ```
 
 It returns `{"ok":true,"db":"up",…}`. A wrong or missing secret gives 401, and a database problem gives 503. Later jobs (absence emails, nightly export) follow the same pattern.
 
 ## 7. Check the deploy
 
-1. Open `https://app.<domain>`: you land on the sign-in page.
+1. Open `https://360.a1lib.com`: you land on the sign-in page.
 2. Sign in as the Admin, choose a new password, and check you see the Home page and Settings → Audit log.
-3. Run the cron command above by hand. Expect `"db":"up"`.
+3. Open My profile, upload a photo, reload the page: the photo is still there (it is in `UPLOADS_DIR`).
+4. Run the cron command above by hand. Expect `"db":"up"`.
 
 ## 8. Every later deploy
 
