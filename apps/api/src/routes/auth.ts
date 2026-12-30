@@ -7,6 +7,7 @@ import { HttpError } from '../lib/http-error';
 import { forwardCookies } from '../lib/forward-cookies';
 import { requestMeta, toFetchHeaders } from '../lib/request-meta';
 import { parseBody } from '../lib/validate';
+import { createLimiter, rateLimit } from '../middleware/rate-limit';
 
 const signInBody = z.object({
   email: z.email('Enter a valid email address.').max(191),
@@ -19,10 +20,28 @@ const WRONG_DETAILS = () => new HttpError(401, 'invalid_credentials', 'Email or 
 const timeLabel = (date: Date) =>
   date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Monrovia' });
 
+const FIFTEEN_MINUTES = 15 * 60 * 1000;
+
+/** The email typed, lower-cased, for the per-account counter; null when there is none. */
+const typedEmail = (req: { body?: unknown }): string | null => {
+  const email = (req.body as { email?: unknown } | undefined)?.email;
+  return typeof email === 'string' && email.length > 0 && email.length <= 191 ? `email:${email.trim().toLowerCase()}` : null;
+};
+
 export function authRoutes(deps: AppDeps): Router {
   const router = Router();
 
-  router.post('/sign-in', async (req, res) => {
+  // Per IP and per account, on top of the 5-wrong-passwords lockout: slows
+  // guessing across many accounts and keeps one account from being hammered.
+  const signInLimit = rateLimit(
+    [
+      { limiter: createLimiter({ limit: 20, windowMs: FIFTEEN_MINUTES, now: deps.now }), key: (req) => `ip:${req.ip ?? 'unknown'}` },
+      { limiter: createLimiter({ limit: 10, windowMs: FIFTEEN_MINUTES, now: deps.now }), key: typedEmail },
+    ],
+    'Too many sign-in attempts. Wait a few minutes and try again.',
+  );
+
+  router.post('/sign-in', signInLimit, async (req, res) => {
     const { email, password } = parseBody(signInBody, req.body);
     const meta = requestMeta(req);
     const now = deps.now();

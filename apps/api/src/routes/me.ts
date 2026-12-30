@@ -7,6 +7,7 @@ import { HttpError } from '../lib/http-error';
 import { forwardCookies } from '../lib/forward-cookies';
 import { requestMeta, toFetchHeaders } from '../lib/request-meta';
 import { parseBody } from '../lib/validate';
+import { createLimiter, rateLimit } from '../middleware/rate-limit';
 import { requireSession } from '../middleware/session';
 
 const passwordBody = z.object({
@@ -17,6 +18,10 @@ const passwordBody = z.object({
 export function meRoutes(deps: AppDeps): Router {
   const router = Router();
   const session = requireSession(deps, { allowPasswordChange: true });
+  const passwordLimit = rateLimit(
+    [{ limiter: createLimiter({ limit: 10, windowMs: 15 * 60 * 1000, now: deps.now }), key: (req) => (req.user ? `user:${req.user.id}` : null) }],
+    'Too many password attempts. Wait a few minutes and try again.',
+  );
 
   /** The signed-in user: name, roles, permission map, home and sidebar. */
   router.get('/', session, (req, res) => {
@@ -24,7 +29,7 @@ export function meRoutes(deps: AppDeps): Router {
   });
 
   /** Change own password. Signs out every other device. */
-  router.post('/password', session, async (req, res) => {
+  router.post('/password', session, passwordLimit, async (req, res) => {
     const user = req.user!;
     const { currentPassword, newPassword } = parseBody(passwordBody, req.body);
     const problem = checkNewPassword({ email: user.email, newPassword, currentPassword });
