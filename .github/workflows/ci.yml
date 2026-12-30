@@ -1,0 +1,78 @@
+# Checks every push and pull request. It never deploys: A1 360 is deployed
+# by a manual zip upload to Hostinger (docs/deploy-hostinger.md).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      mysql:
+        image: mysql:8.4
+        # Throwaway credentials for this job's own database only; not secrets.
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root
+          MYSQL_DATABASE: a1360_test
+          MYSQL_USER: a1360
+          MYSQL_PASSWORD: ci-only
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci-root"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    env:
+      # The app reads its settings when built and tested; these are CI-only placeholders.
+      DATABASE_URL: mysql://a1360:ci-only@127.0.0.1:3306/a1360_test
+      TEST_DATABASE_URL: mysql://a1360:ci-only@127.0.0.1:3306/a1360_test
+      APP_URL: http://localhost:3360
+      API_INTERNAL_URL: http://127.0.0.1:4360
+      BETTER_AUTH_SECRET: ci-only-not-a-secret-0123456789abcdef
+      CRON_SECRET: ci-only-not-a-secret-0123
+      NEXT_TELEMETRY_DISABLED: 1
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Prisma generate
+        run: npm run db:generate
+
+      - name: Prisma validate
+        run: npm run db:validate
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Tests (unit and real-database)
+        run: npm run test
+
+      - name: Build API
+        run: npm run build:api
+
+      - name: Build web
+        run: npm run build:web
