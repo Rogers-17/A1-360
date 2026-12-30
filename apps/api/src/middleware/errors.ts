@@ -1,4 +1,5 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express';
+import { RuleError } from '@a1/core/services';
 import { HttpError, notFound } from '../lib/http-error';
 
 export const notFoundHandler: RequestHandler = (_req, _res, next) => next(notFound());
@@ -7,6 +8,11 @@ export const notFoundHandler: RequestHandler = (_req, _res, next) => next(notFou
 export const errorHandler: ErrorRequestHandler = (error, req, res, _next) => {
   if (error instanceof HttpError) {
     res.status(error.status).json(error.toBody());
+    return;
+  }
+  // A business rule in @a1/core said no.
+  if (error instanceof RuleError) {
+    res.status(error.status).json(new HttpError(error.status, error.code, error.message, error.fields).toBody());
     return;
   }
   // Malformed JSON from express.json()
