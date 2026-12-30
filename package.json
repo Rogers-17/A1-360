@@ -1,0 +1,32 @@
+{
+  "name": "a1-360",
+  "private": true,
+  "description": "A1 360 - operations system for A-1 Technical Engineering Solutions Ltd",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c blue,magenta \"npm run dev -w @a1/api\" \"npm run dev -w @a1/web\"",
+    "build": "npm run db:generate && npm run build -w @a1/api && npm run build -w @a1/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "test": "vitest run",
+    "db:generate": "npm run db:generate -w @a1/core",
+    "db:validate": "npm run db:validate -w @a1/core",
+    "db:migrate": "npm run db:migrate -w @a1/core",
+    "db:deploy": "npm run db:deploy -w @a1/core",
+    "db:seed": "npm run db:seed -w @a1/core"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "concurrently": "^10.1.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.79.0",
+    "vitest": "^5.1.2"
+  }
+}

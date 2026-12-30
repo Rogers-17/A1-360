@@ -1,0 +1,178 @@
+// A1 360 database schema (MySQL 8). Prisma 7: the client is generated into
+// src/generated/prisma and connects through the MariaDB driver adapter.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// ---------------------------------------------------------------------------
+// Better Auth tables (user, session, account, verification).
+// Column names follow Better Auth's Prisma adapter defaults.
+// ---------------------------------------------------------------------------
+
+model User {
+  id            String    @id @db.VarChar(36)
+  name          String    @db.VarChar(191)
+  email         String    @unique @db.VarChar(191)
+  emailVerified Boolean   @default(false)
+  image         String?   @db.Text
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  sessions      Session[]
+  accounts      Account[]
+
+  profile      UserProfile?
+  roles        UserRole[]
+  auditEntries AuditEntry[]
+
+  @@map("user")
+}
+
+model Session {
+  id        String   @id @db.VarChar(36)
+  expiresAt DateTime
+  token     String   @unique @db.VarChar(191)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?  @db.VarChar(64)
+  userAgent String?  @db.Text
+  userId    String   @db.VarChar(36)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // A1 360: idle timeout (30 min) is measured from here.
+  lastActivityAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id @db.VarChar(36)
+  accountId             String    @db.VarChar(191)
+  providerId            String    @db.VarChar(64)
+  userId                String    @db.VarChar(36)
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?   @db.Text
+  refreshToken          String?   @db.Text
+  idToken               String?   @db.Text
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?   @db.Text
+  password              String?   @db.Text
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id @db.VarChar(36)
+  identifier String   @db.VarChar(191)
+  value      String   @db.Text
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+// ---------------------------------------------------------------------------
+// A1 360: permissions, roles, profile, audit.
+// Permission codes and the 9 system roles come from Palm Nova's registry.
+// ---------------------------------------------------------------------------
+
+enum Scope {
+  all
+  team
+  projects
+}
+
+model Permission {
+  id          Int              @id @default(autoincrement())
+  code        String           @unique @db.VarChar(64)
+  module      String           @db.VarChar(32)
+  description String           @db.VarChar(255)
+  roles       RolePermission[]
+
+  @@map("permission")
+}
+
+model Role {
+  id          Int              @id @default(autoincrement())
+  name        String           @unique @db.VarChar(64)
+  description String           @default("") @db.VarChar(255)
+  isSystem    Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  permissions RolePermission[]
+  users       UserRole[]
+
+  @@map("role")
+}
+
+model RolePermission {
+  id           Int        @id @default(autoincrement())
+  roleId       Int
+  permissionId Int
+  scope        Scope      @default(all)
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@map("role_permission")
+}
+
+model UserRole {
+  id        Int      @id @default(autoincrement())
+  userId    String   @db.VarChar(36)
+  roleId    Int
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@map("user_role")
+}
+
+model UserProfile {
+  id                 Int       @id @default(autoincrement())
+  userId             String    @unique @db.VarChar(36)
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  isActive           Boolean   @default(true)
+  mustChangePassword Boolean   @default(true)
+  failedSignIns      Int       @default(0)
+  lockedUntil        DateTime?
+  lastSignInAt       DateTime?
+  phone              String?   @db.VarChar(32)
+  title              String?   @db.VarChar(128)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@map("user_profile")
+}
+
+model AuditEntry {
+  id         Int      @id @default(autoincrement())
+  actorId    String?  @db.VarChar(36)
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  // e.g. auth.sign_in, auth.sign_in_failed, auth.locked, auth.password_changed
+  action     String   @db.VarChar(64)
+  targetType String?  @db.VarChar(64)
+  targetId   String?  @db.VarChar(64)
+  summary    String   @db.VarChar(500)
+  ipAddress  String?  @db.VarChar(64)
+  userAgent  String?  @db.VarChar(500)
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([action, createdAt])
+  @@index([actorId, createdAt])
+  @@map("audit_entry")
+}

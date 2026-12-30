@@ -1,0 +1,38 @@
+# A1 360
+
+Operations system for A-1 Technical Engineering Solutions Ltd: jobs, projects, finance, people and attendance in one place.
+
+## Layout
+
+```
+apps/api       Express 5 + TypeScript REST API (/api/v1/*), sign-in (/api/auth/*), cron (/api/cron/*)
+apps/web       Next.js 16 pages; passes /api/* to the API
+packages/core  Prisma schema and client (MySQL 8), permissions, services, audit
+docs/          Phase plan and the Hostinger deploy guide
+```
+
+## Run it locally
+
+Needs Node 22 or newer and MySQL 8 (Workbench is fine).
+
+1. In MySQL Workbench, create three empty databases: `a1360_dev`, `a1360_shadow` (Prisma uses it for migrations) and `a1360_test`. Create a user that can use all three.
+2. Copy `.env.example` to `.env` in this folder and fill it in (database URLs, two secrets, first Admin).
+3. Install and set up the database:
+   ```
+   npm install
+   npm run db:migrate
+   npm run db:seed
+   ```
+4. Start both apps: `npm run dev`. The web app runs at http://localhost:3360 and the API at http://localhost:4360.
+
+## Checks
+
+```
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npm run db:validate
+```
+
+Deploying: see [docs/deploy-hostinger.md](docs/deploy-hostinger.md).

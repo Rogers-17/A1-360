@@ -1,0 +1,27 @@
+# dependencies
+node_modules/
+
+# builds
+dist/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Prisma client is generated on install/build
+packages/core/src/generated/
+
+# secrets: never commit
+.env
+.env.*
+!.env.example
+
+# local notes and agent files
+AGENTS.md
+CLAUDE.md
+prompts/
+
+# misc
+.DS_Store
+*.log
+coverage/

@@ -1,0 +1,28 @@
+import type { NextConfig } from 'next';
+
+// Where the Express API listens, seen from this server. Read at build time
+// for the rewrite below, so set it before `npm run build` (see
+// docs/deploy-hostinger.md).
+const apiUrl = process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:4360';
+
+const nextConfig: NextConfig = {
+  // The whole app is behind sign-in and rendered per request, so Cache
+  // Components and partial prefetching are left off.
+  poweredByHeader: false,
+  transpilePackages: ['@a1/core'],
+  // The browser only ever talks to this origin: /api/* is passed through to
+  // the API, so the session cookie stays first-party.
+  async rewrites() {
+    return [{ source: '/api/:path*', destination: `${apiUrl}/api/:path*` }];
+  },
+  turbopack: {
+    rules: {
+      '*.css': {
+        loaders: ['@tailwindcss/turbopack'],
+        as: '*.css',
+      },
+    },
+  },
+};
+
+export default nextConfig;
