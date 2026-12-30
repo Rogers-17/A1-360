@@ -23,7 +23,7 @@ Goal (CEO direction, 30 Dec 2026): everything Palm Nova built in their Django st
 |---|---|---|
 | P0 | System foundation | Implemented; verification needed |
 | P1 | Company and system settings | Implemented; verification needed |
-| P2 | Users, roles and employees | Planned |
+| P2 | Users, roles and employees | Implemented; verification needed |
 | P3 | QR and GPS attendance | Planned |
 | P4 | Customer management | Planned |
 | P5 | Field operations and assessments | Planned |
@@ -73,11 +73,13 @@ Canvas: Settings, Numbering.
 
 Covers:
 - users and roles managed by Admin;
-- my profile, my photo (needs signed consent before use), my security and my activity;
+- my profile, my photo, my security and my activity;
 - departments;
 - employees, with staff ID, supervisor and start date, and a link to a user account.
 
 Canvas: Roles, HR, EmployeeProfile, Settings.
+
+Decided (Rogers, 30 Dec 2026): photos are stored on the Hostinger disk and served only through the API to signed-in staff; no separate photo consent step (the consent rule is the Technical Institute's, not A-1's); ending someone's employment closes their account too. Also in P2: sign-in and password rate limits, an atomic lockout counter, refused requests in the audit log, a remembered sidebar state, and GitHub Actions CI (it never deploys).
 
 ## P3 — QR and GPS attendance (Palm Nova's 12 HR routes + new QR features)
 
@@ -246,5 +248,5 @@ Canvas screens for these exist, but don't build them yet.
 - The new order (go live after P7, then build P8–P12) and the go-live date need the CEO's written OK.
 - Roles: start with Palm Nova's 9 roles. Sales officer and Storekeeper come in later phases.
 - Approval limits (draft: over US$5,000 goes to the CEO), the late rule and the leave entitlements need the CEO's written OK.
-- File storage for photos and documents: Cloudinary or Hostinger. Decide in P2.
-- The domain for A1 360 on Hostinger.
+- File storage for documents (photos went to the Hostinger disk in P2).
+- Domains: web `360.a1lib.com`, API `api.a1lib.com` (later `portal.a1lib.com`). DNS changes need approval.
