@@ -3,6 +3,7 @@ import { can } from '@a1/core/auth';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
 import { formatDateTime } from '@/lib/format';
 import { apiGet, getMe } from '@/lib/server-api';
+import { AuditChanges, type AuditDetails } from './AuditChanges';
 
 export const metadata = { title: 'Audit log' };
 
@@ -16,6 +17,7 @@ type AuditResponse = {
     targetType: string | null;
     targetId: string | null;
     ipAddress: string | null;
+    details: AuditDetails | null;
   }[];
   page: number;
   pageSize: number;
@@ -36,6 +38,16 @@ const ACTION_LABELS: Record<string, string> = {
   'role.granted': 'Role given',
   'role.revoked': 'Role removed',
   'role.updated': 'Role changed',
+  'company.updated': 'Company details changed',
+  'policy.changed': 'Policy changed',
+  'service_type.created': 'Service type added',
+  'service_type.updated': 'Service type changed',
+  'question.added': 'Question added',
+  'question.moved': 'Question moved',
+  'question.retired': 'Question retired',
+  'status.created': 'Status added',
+  'status.updated': 'Status changed',
+  'numbering.changed': 'Numbering changed',
 };
 
 const BADGE: Record<string, string> = {
@@ -43,13 +55,16 @@ const BADGE: Record<string, string> = {
   'auth.locked': 'b-danger',
   'user.deactivated': 'b-danger',
   'auth.password_changed': 'b-success',
+  'policy.changed': 'b-warning',
+  'numbering.changed': 'b-warning',
+  'question.retired': 'b-danger',
 };
 
 const FILTER_KEYS = ['action', 'actorId', 'from', 'to'] as const;
 
 export default async function AuditPage({ searchParams }: PageProps<'/settings/audit'>) {
   const user = await getMe();
-  if (!can(user.permissions, 'view_audit_log')) return <ForbiddenView />;
+  if (!can(user.permissions, 'view_audit_log')) return <ForbiddenView bare />;
 
   const params = await searchParams;
   const query = new URLSearchParams();
@@ -59,10 +74,10 @@ export default async function AuditPage({ searchParams }: PageProps<'/settings/a
   }
   const result = await apiGet<AuditResponse>(`/api/v1/audit?${query.toString()}`);
   if (!result.ok) {
-    if (result.status === 403) return <ForbiddenView />;
+    if (result.status === 403) return <ForbiddenView bare />;
     return (
-      <div className="page">
-        <h1 className="t-h1">Audit log</h1>
+      <div className="flex flex-col gap-4">
+        <h2 className="t-h2">Audit log</h2>
         <div className="alert alert-danger" role="alert">
           {result.body.error.message}{' '}
           <Link href="/settings/audit">Clear the filters</Link>
@@ -81,9 +96,9 @@ export default async function AuditPage({ searchParams }: PageProps<'/settings/a
   const value = (key: (typeof FILTER_KEYS)[number]) => (typeof params[key] === 'string' ? (params[key] as string) : '');
 
   return (
-    <div className="page">
+    <div className="flex flex-col gap-4">
       <div>
-        <h1 className="t-h1">Audit log</h1>
+        <h2 className="t-h2">Audit log</h2>
         <p className="mt-1 text-sm text-ink-3">Who did what, and when. Read-only. Times are Monrovia time.</p>
       </div>
 
@@ -151,7 +166,10 @@ export default async function AuditPage({ searchParams }: PageProps<'/settings/a
                     <td>
                       <span className={`badge ${BADGE[e.action] ?? 'b-brand'}`}>{ACTION_LABELS[e.action] ?? e.action}</span>
                     </td>
-                    <td className="whitespace-normal">{e.summary}</td>
+                    <td className="whitespace-normal py-2">
+                      {e.summary}
+                      {e.details && <AuditChanges details={e.details} />}
+                    </td>
                     <td>{e.ipAddress ?? '—'}</td>
                   </tr>
                 ))}
