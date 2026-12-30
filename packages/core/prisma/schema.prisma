@@ -30,6 +30,14 @@ model User {
   roles        UserRole[]
   auditEntries AuditEntry[]
 
+  // P1 settings: who last changed what (kept when the user is removed).
+  companyUpdates      CompanyDetail[]      @relation("CompanyUpdatedBy")
+  policyUpdates       PolicySetting[]      @relation("PolicyUpdatedBy")
+  serviceTypesRetired ServiceType[]        @relation("ServiceTypeDeactivatedBy")
+  questionsRetired    AssessmentQuestion[] @relation("QuestionRetiredBy")
+  statusesRetired     StatusOption[]       @relation("StatusDeactivatedBy")
+  numberingUpdates    NumberSequence[]     @relation("NumberingUpdatedBy")
+
   @@map("user")
 }
 
@@ -169,10 +177,148 @@ model AuditEntry {
   summary    String   @db.VarChar(500)
   ipAddress  String?  @db.VarChar(64)
   userAgent  String?  @db.VarChar(500)
+  // { before, after, reason } for changes to records and settings.
+  details    Json?
   createdAt  DateTime @default(now())
 
   @@index([createdAt])
   @@index([action, createdAt])
   @@index([actorId, createdAt])
   @@map("audit_entry")
+}
+
+// ---------------------------------------------------------------------------
+// P1 Settings, after Palm Nova's config app: configuration, not code.
+// ---------------------------------------------------------------------------
+
+/// One row (id 1): the company details shown across the system.
+model CompanyDetail {
+  id                 Int      @id @default(1)
+  legalName          String   @db.VarChar(120)
+  shortName          String?  @db.VarChar(60)
+  address            String?  @db.VarChar(500)
+  phone              String?  @db.VarChar(40)
+  email              String?  @db.VarChar(191)
+  taxNumber          String?  @db.VarChar(60)
+  registrationNumber String?  @db.VarChar(60)
+  updatedById        String?  @db.VarChar(36)
+  updatedBy          User?    @relation("CompanyUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@map("company_detail")
+}
+
+/// Business-owned policy values. Keys and their checks live in
+/// packages/core/src/settings/policy.ts. A missing row or a null value is "not set".
+model PolicySetting {
+  key         String   @id @db.VarChar(60)
+  value       String?  @db.VarChar(120)
+  // Seeded drafts show "Draft — needs CEO's written OK" until someone saves them.
+  isDraft     Boolean  @default(false)
+  updatedById String?  @db.VarChar(36)
+  updatedBy   User?    @relation("PolicyUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  updatedAt   DateTime @updatedAt
+
+  @@map("policy_setting")
+}
+
+/// The kinds of work A-1 does. Each carries its own assessment question set.
+model ServiceType {
+  id              Int                  @id @default(autoincrement())
+  code            String               @unique @db.VarChar(40)
+  name            String               @db.VarChar(100)
+  description     String?              @db.Text
+  position        Int                  @default(0)
+  isActive        Boolean              @default(true)
+  deactivatedAt   DateTime?
+  deactivatedById String?              @db.VarChar(36)
+  deactivatedBy   User?                @relation("ServiceTypeDeactivatedBy", fields: [deactivatedById], references: [id], onDelete: SetNull)
+  questions       AssessmentQuestion[]
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  @@index([position])
+  @@map("service_type")
+}
+
+enum AnswerType {
+  TEXT
+  LONG_TEXT
+  NUMBER
+  BOOLEAN
+  CHOICE
+}
+
+enum Respondent {
+  TECHNICIAN
+  CLIENT
+}
+
+/// One question in a service type's set. Retired, never deleted, so every
+/// recorded answer keeps resolving to the question that was asked.
+model AssessmentQuestion {
+  id            Int         @id @default(autoincrement())
+  serviceTypeId Int
+  serviceType   ServiceType @relation(fields: [serviceTypeId], references: [id], onDelete: Restrict)
+  text          String      @db.VarChar(300)
+  helpText      String?     @db.VarChar(300)
+  answerType    AnswerType  @default(TEXT)
+  respondent    Respondent  @default(TECHNICIAN)
+  // Options for CHOICE questions, as a JSON array of strings; [] otherwise.
+  choices       Json
+  isRequired    Boolean     @default(true)
+  position      Int         @default(0)
+  retiredAt     DateTime?
+  retiredById   String?     @db.VarChar(36)
+  retiredBy     User?       @relation("QuestionRetiredBy", fields: [retiredById], references: [id], onDelete: SetNull)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@index([serviceTypeId, position])
+  @@map("assessment_question")
+}
+
+enum StatusKind {
+  TICKET
+  PROJECT
+}
+
+/// The ticket and project status lists. Records point to the row, not the
+/// code, so a label can be renamed without touching history.
+model StatusOption {
+  id              Int        @id @default(autoincrement())
+  kind            StatusKind
+  code            String     @db.VarChar(40)
+  label           String     @db.VarChar(60)
+  position        Int        @default(0)
+  isDefault       Boolean    @default(false)
+  isTerminal      Boolean    @default(false)
+  isActive        Boolean    @default(true)
+  deactivatedAt   DateTime?
+  deactivatedById String?    @db.VarChar(36)
+  deactivatedBy   User?      @relation("StatusDeactivatedBy", fields: [deactivatedById], references: [id], onDelete: SetNull)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@unique([kind, code])
+  @@map("status_option")
+}
+
+/// How each kind of record gets its number (TKT-0001). Numbers are never reused.
+model NumberSequence {
+  key          String   @id @db.VarChar(30)
+  label        String   @db.VarChar(60)
+  prefix       String   @unique @db.VarChar(6)
+  includeYear  Boolean  @default(false)
+  digits       Int      @default(4) @db.TinyInt
+  lastNumber   Int      @default(0)
+  // The year lastNumber counts in, for sequences that start again each 1 January.
+  periodYear   Int?
+  resetsYearly Boolean  @default(false)
+  updatedById  String?  @db.VarChar(36)
+  updatedBy    User?    @relation("NumberingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  updatedAt    DateTime @updatedAt
+
+  @@map("number_sequence")
 }
