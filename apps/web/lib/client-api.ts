@@ -5,12 +5,12 @@ export type PostResult<T> =
   | { ok: true; data: T }
   | { ok: false; status: number; code: string; message: string; fields: FieldErrors; extra: Record<string, unknown> };
 
-/** POST JSON to our own /api (same origin, cookie included). */
-export async function postJson<T>(path: string, body: unknown): Promise<PostResult<T>> {
+/** Send JSON to our own /api (same origin, cookie included). */
+export async function sendJson<T>(method: 'POST' | 'PATCH' | 'DELETE', path: string, body: unknown): Promise<PostResult<T>> {
   let response: Response;
   try {
     response = await fetch(path, {
-      method: 'POST',
+      method,
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify(body),
       credentials: 'same-origin',
@@ -22,6 +22,11 @@ export async function postJson<T>(path: string, body: unknown): Promise<PostResu
   if (response.ok) return { ok: true, data: json as T };
   const error = (json.error ?? {}) as { code?: string; message?: string; fields?: FieldErrors };
   const extra = Object.fromEntries(Object.entries(json).filter(([key]) => key !== 'error'));
+  if (response.status === 401 && (error.code === 'session_expired' || error.code === 'unauthorized')) {
+    // Session ended while the page was open: back to sign-in. (A wrong password
+    // on the sign-in form is 401 invalid_credentials and stays on the page.)
+    window.location.assign(error.code === 'session_expired' ? '/sign-in?reason=expired' : '/sign-in');
+  }
   return {
     ok: false,
     status: response.status,
@@ -31,3 +36,6 @@ export async function postJson<T>(path: string, body: unknown): Promise<PostResu
     extra,
   };
 }
+
+export const postJson = <T>(path: string, body: unknown) => sendJson<T>('POST', path, body);
+export const patchJson = <T>(path: string, body: unknown) => sendJson<T>('PATCH', path, body);

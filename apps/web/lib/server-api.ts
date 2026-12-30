@@ -1,6 +1,7 @@
 import 'server-only';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { cache } from 'react';
 import type { CurrentUser } from '@a1/core/services';
 
 const API_URL = process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:4360';
@@ -29,9 +30,9 @@ export async function apiGet<T>(path: string): Promise<{ ok: true; data: T } | {
   return { ok: false, status: response.status, body };
 }
 
-/** The signed-in user; redirects when there is none. */
-export async function getMe(): Promise<CurrentUser> {
+/** The signed-in user; redirects when there is none. Fetched once per request (layouts and pages share it). */
+export const getMe = cache(async (): Promise<CurrentUser> => {
   const result = await apiGet<{ user: CurrentUser }>('/api/v1/me');
   if (!result.ok) throw new Error(result.body.error.message);
   return result.data.user;
-}
+});

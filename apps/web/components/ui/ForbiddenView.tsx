@@ -2,9 +2,9 @@ import Link from 'next/link';
 import { Icon } from './Icon';
 
 /** The 403 page: shown when a signed-in user opens a screen they may not use. */
-export function ForbiddenView() {
+export function ForbiddenView({ bare = false }: { bare?: boolean }) {
   return (
-    <div className="page">
+    <div className={bare ? '' : 'page'}>
       <div className="card mx-auto mt-10 flex max-w-md flex-col items-center gap-3 p-10 text-center">
         <span className="grid size-12 place-items-center rounded-full bg-navy-50 text-navy-900">
           <Icon name="lock" className="ico ico-lg" />
