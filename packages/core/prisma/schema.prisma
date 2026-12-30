@@ -38,6 +38,12 @@ model User {
   statusesRetired     StatusOption[]       @relation("StatusDeactivatedBy")
   numberingUpdates    NumberSequence[]     @relation("NumberingUpdatedBy")
 
+  // P2 people
+  employee            Employee?
+  personalProfile     PersonalProfile?
+  departmentsRetired  Department[]         @relation("DepartmentDeactivatedBy")
+  employmentsEnded    Employee[]           @relation("EmploymentEndedBy")
+
   @@map("user")
 }
 
@@ -115,6 +121,8 @@ model Permission {
 model Role {
   id          Int              @id @default(autoincrement())
   name        String           @unique @db.VarChar(64)
+  /// Fixed key of a seeded role (e.g. "admin"), so a rename never loses it.
+  key         String?          @unique @db.VarChar(32)
   description String           @default("") @db.VarChar(255)
   isSystem    Boolean          @default(false)
   createdAt   DateTime         @default(now())
@@ -184,6 +192,7 @@ model AuditEntry {
   @@index([createdAt])
   @@index([action, createdAt])
   @@index([actorId, createdAt])
+  @@index([targetType, targetId])
   @@map("audit_entry")
 }
 
@@ -321,4 +330,79 @@ model NumberSequence {
   updatedAt    DateTime @updatedAt
 
   @@map("number_sequence")
+}
+
+// ---------------------------------------------------------------------------
+// P2 People, after Palm Nova's hr.Department, hr.Employee and accounts.Profile.
+// ---------------------------------------------------------------------------
+
+/// Departments. Switched off, never deleted; members keep their department.
+/// Names are unique without regard to case (MySQL's default collation).
+model Department {
+  id              Int        @id @default(autoincrement())
+  name            String     @unique @db.VarChar(80)
+  position        Int        @default(0)
+  isActive        Boolean    @default(true)
+  deactivatedAt   DateTime?
+  deactivatedById String?    @db.VarChar(36)
+  deactivatedBy   User?      @relation("DepartmentDeactivatedBy", fields: [deactivatedById], references: [id], onDelete: SetNull)
+  employees       Employee[]
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@map("department")
+}
+
+/// The staff register: one record per person employed, tied to their
+/// account for life. Deliberately holds no pay fields.
+model Employee {
+  id           Int         @id @default(autoincrement())
+  userId       String      @unique @db.VarChar(36)
+  user         User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  /// Unique without regard to case (MySQL's default collation).
+  staffId      String      @unique @db.VarChar(30)
+  jobTitle     String      @default("") @db.VarChar(120)
+  departmentId Int?
+  department   Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  phone        String?     @db.VarChar(32)
+  supervisorId Int?
+  supervisor   Employee?   @relation("Supervises", fields: [supervisorId], references: [id], onDelete: SetNull)
+  reports      Employee[]  @relation("Supervises")
+  startDate    DateTime?   @db.Date
+  isActive     Boolean     @default(true)
+  endedAt      DateTime?
+  endedById    String?     @db.VarChar(36)
+  endedBy      User?       @relation("EmploymentEndedBy", fields: [endedById], references: [id], onDelete: SetNull)
+  endReason    String?     @db.VarChar(300)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@index([supervisorId])
+  @@index([departmentId])
+  @@map("employee")
+}
+
+/// What a person tells colleagues about themselves. Nothing here grants
+/// access or affects pay. Shown to the person; HR sees the emergency contact.
+model PersonalProfile {
+  id                    Int       @id @default(autoincrement())
+  userId                String    @unique @db.VarChar(36)
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  photoKey              String?   @db.VarChar(80)
+  photoUpdatedAt        DateTime?
+  dateOfBirth           DateTime? @db.Date
+  showBirthday          Boolean   @default(true)
+  bio                   String    @default("") @db.VarChar(280)
+  personalPhone         String?   @db.VarChar(32)
+  address               String    @default("") @db.VarChar(200)
+  emergencyName         String?   @db.VarChar(120)
+  emergencyRelationship String?   @db.VarChar(60)
+  emergencyPhone        String?   @db.VarChar(32)
+  linkedinUrl           String?   @db.VarChar(200)
+  xUrl                  String?   @db.VarChar(200)
+  facebookUrl           String?   @db.VarChar(200)
+  websiteUrl            String?   @db.VarChar(200)
+  updatedAt             DateTime  @updatedAt
+
+  @@map("personal_profile")
 }

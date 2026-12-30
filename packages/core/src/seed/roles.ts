@@ -13,6 +13,23 @@ export const ROLE_DESCRIPTIONS: Record<string, string> = {
   Employee: 'Every staff member: clock in, leave, own jobs',
 };
 
+/**
+ * Fixed keys of the system roles. The seeder finds a role by its key, so an
+ * Admin may rename a role without the next deploy creating a second one.
+ * `admin` is also the role that must keep manage_roles (see services/people/roles).
+ */
+export const ROLE_KEYS: Record<string, string> = {
+  Admin: 'admin',
+  Executive: 'executive',
+  Finance: 'finance',
+  HR: 'hr',
+  Receptionist: 'receptionist',
+  Supervisor: 'supervisor',
+  'Project Manager': 'project_manager',
+  Technician: 'technician',
+  Employee: 'employee',
+};
+
 export type SeedReport = {
   permissionsCreated: number;
   permissionsUpdated: number;
@@ -59,10 +76,16 @@ export async function seedPermissionsAndRoles(db: PrismaClient): Promise<SeedRep
   );
 
   for (const [name, grants] of Object.entries(ROLE_GRANTS)) {
-    let role = await db.role.findUnique({ where: { name } });
+    const key = ROLE_KEYS[name]!;
+    let role = await db.role.findUnique({ where: { key } });
+    if (!role) {
+      // Before P2 roles had no key: adopt the existing role of that name once.
+      const unkeyed = await db.role.findFirst({ where: { name, key: null } });
+      if (unkeyed) role = await db.role.update({ where: { id: unkeyed.id }, data: { key } });
+    }
     if (!role) {
       role = await db.role.create({
-        data: { name, description: ROLE_DESCRIPTIONS[name] ?? '', isSystem: true },
+        data: { name, key, description: ROLE_DESCRIPTIONS[name] ?? '', isSystem: true },
       });
       await db.rolePermission.createMany({
         data: grants.map(([code, scope]) => ({
