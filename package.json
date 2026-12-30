@@ -19,7 +19,7 @@
     "package": "node scripts/package.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
-    "test": "vitest run",
+    "test": "vitest run --root .",
     "db:generate": "npm run db:generate -w @a1/core",
     "db:validate": "npm run db:validate -w @a1/core",
     "db:migrate": "npm run db:migrate -w @a1/core",
