@@ -65,7 +65,11 @@ export const NAV_MODULES: NavModule[] = [
     targets: [
       t('manage_users', '/settings/users', 'Users'),
       t('manage_roles', '/settings/roles', 'Roles'),
-      t('manage_company_details', '/settings/company', 'Company'),
+      t('manage_company_details', '/settings/company', 'Company', true),
+      t('manage_company_details', '/settings/policy', 'Policy', true),
+      t('manage_service_types', '/settings/service-types', 'Service types', true),
+      t('manage_status_lists', '/settings/status-lists', 'Status lists', true),
+      t('manage_company_details', '/settings/numbering', 'Numbering', true),
       t('view_audit_log', '/settings/audit', 'Audit log', true),
     ],
   },
@@ -94,5 +98,10 @@ export function navigationFor(map: PermissionMap, modules = NAV_MODULES): Resolv
 
 /** Which permission a web page needs. Pages not listed only need a session. */
 export const PAGE_PERMISSIONS: Record<string, PermissionCode> = {
+  '/settings/company': 'manage_company_details',
+  '/settings/policy': 'manage_company_details',
+  '/settings/service-types': 'manage_service_types',
+  '/settings/status-lists': 'manage_status_lists',
+  '/settings/numbering': 'manage_company_details',
   '/settings/audit': 'view_audit_log',
 };

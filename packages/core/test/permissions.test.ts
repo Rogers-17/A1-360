@@ -83,7 +83,14 @@ describe('navigation', () => {
     expect(employee.map((m) => m.key)).toEqual(['dashboard']);
     const admin = navigationFor(mapForRoles('Admin'));
     expect(admin.map((m) => m.key)).toEqual(['dashboard', 'settings']);
-    expect(admin.find((m) => m.key === 'settings')?.links).toEqual([{ href: '/settings/audit', label: 'Audit log' }]);
+    expect(admin.find((m) => m.key === 'settings')?.links).toEqual([
+      { href: '/settings/company', label: 'Company' },
+      { href: '/settings/policy', label: 'Policy' },
+      { href: '/settings/service-types', label: 'Service types' },
+      { href: '/settings/status-lists', label: 'Status lists' },
+      { href: '/settings/numbering', label: 'Numbering' },
+      { href: '/settings/audit', label: 'Audit log' },
+    ]);
   });
 
   it('links a module to the first target the user holds', () => {
