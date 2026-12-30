@@ -82,8 +82,14 @@ describe('navigation', () => {
     const employee = navigationFor(mapForRoles('Employee'));
     expect(employee.map((m) => m.key)).toEqual(['dashboard']);
     const admin = navigationFor(mapForRoles('Admin'));
-    expect(admin.map((m) => m.key)).toEqual(['dashboard', 'settings']);
+    expect(admin.map((m) => m.key)).toEqual(['dashboard', 'hr', 'settings']);
+    expect(admin.find((m) => m.key === 'hr')?.links).toEqual([
+      { href: '/hr/employees', label: 'Employees' },
+      { href: '/hr/departments', label: 'Departments' },
+    ]);
     expect(admin.find((m) => m.key === 'settings')?.links).toEqual([
+      { href: '/settings/users', label: 'Users' },
+      { href: '/settings/roles', label: 'Roles' },
       { href: '/settings/company', label: 'Company' },
       { href: '/settings/policy', label: 'Policy' },
       { href: '/settings/service-types', label: 'Service types' },

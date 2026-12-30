@@ -52,7 +52,8 @@ export const NAV_MODULES: NavModule[] = [
     label: 'HR',
     icon: 'hr',
     targets: [
-      t('view_employees', '/hr/employees', 'Employees'),
+      t('view_employees', '/hr/employees', 'Employees', true),
+      t('manage_employees', '/hr/departments', 'Departments', true),
       t('view_attendance_records', '/hr/attendance', 'Attendance'),
       t('request_leave', '/hr/leave/mine', 'My leave'),
       t('clock_in_out', '/hr/clock', 'Clock in'),
@@ -63,8 +64,8 @@ export const NAV_MODULES: NavModule[] = [
     label: 'Settings',
     icon: 'settings',
     targets: [
-      t('manage_users', '/settings/users', 'Users'),
-      t('manage_roles', '/settings/roles', 'Roles'),
+      t('manage_users', '/settings/users', 'Users', true),
+      t('manage_roles', '/settings/roles', 'Roles', true),
       t('manage_company_details', '/settings/company', 'Company', true),
       t('manage_company_details', '/settings/policy', 'Policy', true),
       t('manage_service_types', '/settings/service-types', 'Service types', true),
@@ -98,6 +99,10 @@ export function navigationFor(map: PermissionMap, modules = NAV_MODULES): Resolv
 
 /** Which permission a web page needs. Pages not listed only need a session. */
 export const PAGE_PERMISSIONS: Record<string, PermissionCode> = {
+  '/settings/users': 'manage_users',
+  '/settings/roles': 'manage_roles',
+  '/hr/employees': 'view_employees',
+  '/hr/departments': 'manage_employees',
   '/settings/company': 'manage_company_details',
   '/settings/policy': 'manage_company_details',
   '/settings/service-types': 'manage_service_types',
