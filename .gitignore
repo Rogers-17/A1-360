@@ -26,3 +26,7 @@ prompts/
 .DS_Store
 *.log
 coverage/
+
+# Uploaded files (local development; production keeps them outside the app folders)
+.uploads/
+uploads/

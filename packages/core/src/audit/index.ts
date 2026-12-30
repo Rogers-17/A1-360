@@ -25,6 +25,21 @@ export const AUDIT_ACTIONS = [
   'status.created',
   'status.updated',
   'numbering.changed',
+  // P2 people
+  'user.reactivated',
+  'user.temporary_password_issued',
+  'role.created',
+  'role.permissions_changed',
+  'employee.onboarded',
+  'employee.updated',
+  'employee.ended',
+  'employee.reinstated',
+  'department.created',
+  'department.updated',
+  'profile.updated',
+  'profile.photo_changed',
+  'profile.photo_removed',
+  'access.refused',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

@@ -7,7 +7,7 @@ import { z } from 'zod';
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.string().startsWith('mysql://', 'must start with mysql://'),
-  // Public origin of the web app, e.g. https://app.example.com. The API
+  // Public origin of the web app, e.g. https://360.a1lib.com. The API
   // trusts this origin and Better Auth builds links from it.
   APP_URL: z.url().default('http://localhost:3360'),
   API_PORT: z.coerce.number().int().positive().default(4360),
@@ -22,6 +22,9 @@ const schema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASSWORD: z.string().optional(),
   MAIL_FROM: z.string().default('A1 360 <no-reply@localhost>'),
+  // Where uploaded files (staff photos) are kept. Production: an absolute path
+  // OUTSIDE both app folders, so a new zip upload never removes them.
+  UPLOADS_DIR: z.string().min(1).default('.uploads'),
 });
 
 export type Env = z.infer<typeof schema>;

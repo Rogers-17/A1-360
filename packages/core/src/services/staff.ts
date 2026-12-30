@@ -8,6 +8,8 @@ export type CurrentUser = {
   name: string;
   email: string;
   title: string | null;
+  /** When the profile photo last changed (also its cache key); null when there is none. */
+  photoUpdatedAt: string | null;
   isActive: boolean;
   mustChangePassword: boolean;
   roles: string[];
@@ -25,6 +27,8 @@ export async function loadCurrentUser(db: PrismaClient, userId: string): Promise
       name: true,
       email: true,
       profile: { select: { isActive: true, mustChangePassword: true, title: true } },
+      employee: { select: { jobTitle: true } },
+      personalProfile: { select: { photoKey: true, photoUpdatedAt: true } },
       roles: { select: { role: { select: { id: true, name: true } } } },
     },
   });
@@ -44,7 +48,8 @@ export async function loadCurrentUser(db: PrismaClient, userId: string): Promise
     id: user.id,
     name: user.name,
     email: user.email,
-    title: user.profile?.title ?? null,
+    title: user.employee?.jobTitle || user.profile?.title || null,
+    photoUpdatedAt: user.personalProfile?.photoKey ? (user.personalProfile.photoUpdatedAt?.toISOString() ?? null) : null,
     // No profile row means the account was not made through A1 360: treat it
     // as inactive rather than guess.
     isActive: user.profile?.isActive ?? false,

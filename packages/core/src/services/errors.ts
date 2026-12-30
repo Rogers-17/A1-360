@@ -4,7 +4,7 @@
  */
 export class RuleError extends Error {
   constructor(
-    readonly status: 400 | 404 | 409,
+    readonly status: 400 | 403 | 404 | 409 | 413,
     readonly code: string,
     message: string,
     readonly fields?: Record<string, string>,
