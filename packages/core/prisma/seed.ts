@@ -1,5 +1,6 @@
 /**
- * Idempotent seed: 51 permissions, the 9 system roles (and their floors), and
+ * Idempotent seed: 51 permissions, the 9 system roles (and their floors), the
+ * day-one settings (status lists, service types, draft policy values, numbering), and
  * the first Admin from ADMIN_EMAIL / ADMIN_NAME / ADMIN_PASSWORD.
  * Safe on every deploy. Never put real staff details in this file.
  *
@@ -11,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { config as loadEnv } from 'dotenv';
 import { createPrisma } from '../src/db/index';
 import { seedPermissionsAndRoles } from '../src/seed/roles';
+import { seedSettings } from '../src/seed/settings';
 import { createStaffAccountIfMissing } from '../src/seed/users';
 
 // The one .env for the monorepo is at the repo root.
@@ -25,6 +27,17 @@ async function main() {
     console.log('[seed] permissions created %d, updated %d', report.permissionsCreated, report.permissionsUpdated);
     console.log('[seed] roles created: %s', report.rolesCreated.join(', ') || 'none (already there)');
     console.log('[seed] floor grants added: %d', report.floorGrantsAdded);
+
+    const settings = await seedSettings(db);
+    console.log(
+      '[seed] settings created: company %s, statuses %d, service types %d (questions %d), draft policy values %d, number sequences %d',
+      settings.company ? 'yes' : 'already there',
+      settings.statuses,
+      settings.serviceTypes,
+      settings.questions,
+      settings.policies,
+      settings.sequences,
+    );
 
     const { ADMIN_EMAIL, ADMIN_NAME, ADMIN_PASSWORD } = process.env;
     if (ADMIN_EMAIL && ADMIN_PASSWORD) {
