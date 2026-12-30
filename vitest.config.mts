@@ -15,6 +15,9 @@ export default defineConfig({
   test: {
     include: ['packages/*/test/**/*.test.ts', 'apps/api/test/**/*.test.ts'],
     environment: 'node',
+    // The database tests share one _test database and empty its tables, so
+    // test files run one after another (the whole suite still takes seconds).
+    fileParallelism: false,
     env: testDatabaseUrl ? { TEST_DATABASE_URL: testDatabaseUrl } : {},
   },
 });
