@@ -8,7 +8,8 @@ Operations system for A-1 Technical Engineering Solutions Ltd: jobs, projects, f
 apps/api       Express 5 + TypeScript REST API (/api/v1/*), sign-in (/api/auth/*), cron (/api/cron/*)
 apps/web       Next.js 16 pages; passes /api/* to the API
 packages/core  Prisma schema and client (MySQL 8), permissions, services, audit
-docs/          Phase plan and the Hostinger deploy guide
+docs/          Phase plan, permissions guide and the Hostinger deploy guide
+.github/       CI: install, Prisma, typecheck, lint, tests (with MySQL) and builds; never deploys
 ```
 
 ## Run it locally
@@ -35,6 +36,12 @@ npm run build
 npm run db:validate
 ```
 
-`npm test` runs the database tests too when `TEST_DATABASE_URL` is set (in `.env` or the shell) to a database whose name ends in `_test`. They empty that database's settings tables, so never point it at `a1360_dev`. Run tests through `npm test` (it passes `--root .`, which Windows needs when VS Code opens the folder as `c:\...`).
+`npm test` runs the database tests too when `TEST_DATABASE_URL` is set (in `.env` or the shell) to a database whose name ends in `_test`. They empty that database's tables, so never point it at `a1360_dev`. Run tests through `npm test` (it passes `--root .`, which Windows needs when VS Code opens the folder as `c:\...`).
 
-Deploying: see [docs/deploy-hostinger.md](docs/deploy-hostinger.md).
+GitHub Actions runs the same checks on every push and pull request (`.github/workflows/ci.yml`). It never deploys.
+
+Permissions and record scopes: see [docs/authorization.md](docs/authorization.md).
+
+Staff photos are stored in `UPLOADS_DIR` (locally `apps/api/.uploads`, git-ignored).
+
+Deploying: see [docs/deploy-hostinger.md](docs/deploy-hostinger.md). Production addresses: web `https://360.a1lib.com`, API `https://api.a1lib.com`.
