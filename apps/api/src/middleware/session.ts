@@ -71,11 +71,29 @@ export function requireSession(deps: AppDeps, options: { allowPasswordChange?: b
   };
 }
 
-/** Needs the permission at any scope. Always use after requireSession. */
-export function requirePermission(code: PermissionCode): RequestHandler {
-  return (req, _res, next) => {
+/**
+ * Needs the permission at any scope (or, with a list, at least one of them).
+ * Always use after requireSession. A refusal is written to the audit log
+ * (Palm Nova's access.refused) with the path and the missing code.
+ */
+export function requirePermission(code: PermissionCode | ReadonlyArray<PermissionCode>): RequestHandler {
+  const codes: ReadonlyArray<PermissionCode> = typeof code === 'string' ? [code] : code;
+  return async (req, _res, next) => {
     if (!req.user) return next(unauthorized());
-    if (!can(req.user.permissions, code)) return next(forbidden());
-    next();
+    if (codes.some((c) => can(req.user!.permissions, c))) return next();
+    const deps = req.app.locals.deps as AppDeps | undefined;
+    if (deps) {
+      // Clipped: the path is whatever the caller typed.
+      const path = (req.originalUrl.split('?')[0] ?? '').slice(0, 120);
+      await audit(deps.db, {
+        action: 'access.refused',
+        actorId: req.user.id,
+        targetType: 'path',
+        targetId: path.slice(0, 64),
+        summary: `Refused ${req.method} ${path}: needs ${codes.join(' or ')}`,
+        ...requestMeta(req),
+      });
+    }
+    next(forbidden());
   };
 }

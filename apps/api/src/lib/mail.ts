@@ -25,25 +25,33 @@ export function createMailer(env: Env): SendMail {
   };
 }
 
-/** The one template P0 needs: a temporary password from HR or an Admin. */
-export function temporaryPasswordMail(input: {
+/**
+ * Sent when HR or an Admin opens an account. It never contains the password:
+ * the temporary password is handed over in person or by phone (Palm Nova's rule).
+ */
+export function accountCreatedMail(input: {
   to: string;
   name: string;
-  temporaryPassword: string;
+  roleNames: string[];
+  staffId: string | null;
+  createdBy: string;
   signInUrl: string;
 }): MailMessage {
   return {
     to: input.to,
-    subject: 'Your A1 360 temporary password',
+    subject: 'An A1 360 account has been created for you',
     text: [
       `Hello ${input.name},`,
       '',
-      'An A1 360 account has been set up for you, or your password was reset.',
+      `${input.createdBy} has created an A1 360 account for you.`,
       '',
-      `Temporary password: ${input.temporaryPassword}`,
+      `Sign-in email: ${input.to}`,
+      `Role: ${input.roleNames.join(', ') || 'none yet'}`,
+      ...(input.staffId ? [`Staff ID: ${input.staffId}`] : []),
       `Sign in at: ${input.signInUrl}`,
       '',
-      'You will be asked to choose your own password when you sign in.',
+      'Your temporary password will be given to you in person or by phone. It is never sent by email.',
+      'You will be asked to choose your own password when you first sign in.',
       'If you did not expect this email, tell HR or an Admin.',
     ].join('\n'),
   };

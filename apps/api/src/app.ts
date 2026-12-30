@@ -10,10 +10,15 @@ import { auditRoutes } from './routes/audit';
 import { authRoutes } from './routes/auth';
 import { cronRoutes } from './routes/cron';
 import { meRoutes } from './routes/me';
+import { peopleRoutes } from './routes/people';
+import { profileRoutes } from './routes/profile';
 import { settingsRoutes } from './routes/settings';
+import { usersRoutes } from './routes/users';
 
 export function createApp(deps: AppDeps): Express {
   const app = express();
+  // requirePermission reads these to write access.refused audit entries.
+  app.locals.deps = deps;
   app.disable('x-powered-by');
   // Requests reach us through the Next.js rewrite and Hostinger's proxy.
   // TRUST_PROXY says which of them may report the client IP (audit log only).
@@ -39,6 +44,9 @@ export function createApp(deps: AppDeps): Express {
   app.use('/api/v1/me', meRoutes(deps));
   app.use('/api/v1/audit', auditRoutes(deps));
   app.use('/api/v1/settings', settingsRoutes(deps));
+  app.use('/api/v1/users', usersRoutes(deps));
+  app.use('/api/v1', profileRoutes(deps));
+  app.use('/api/v1', peopleRoutes(deps));
 
   app.use(notFoundHandler);
   app.use(errorHandler);
