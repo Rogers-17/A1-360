@@ -9,7 +9,8 @@
     "./audit": "./src/audit/index.ts",
     "./services": "./src/services/index.ts",
     "./env": "./src/env.ts",
-    "./settings": "./src/settings/index.ts"
+    "./settings": "./src/settings/index.ts",
+    "./people": "./src/people/index.ts"
   },
   "scripts": {
     "db:generate": "prisma generate",
@@ -23,9 +24,10 @@
   "dependencies": {
     "@prisma/adapter-mariadb": "7.10.1",
     "@prisma/client": "7.10.1",
+    "better-auth": "1.7.32",
     "dotenv": "^17.2.0",
-    "zod": "^4.6.7",
-    "better-auth": "1.7.32"
+    "sharp": "^0.35.6",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
