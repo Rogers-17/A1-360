@@ -1,6 +1,8 @@
-# Deploy A1 360 to Hostinger Cloud Startup
+# Deploy A1 360 to Hostinger Cloud Startup (manual upload)
 
-A1 360 runs as **two Node.js web apps** from the same GitHub repository, plus one MySQL database:
+A1 360 is deployed **by hand**: you build a zip on your PC and upload it in hPanel. It is never deployed from GitHub, and you don't need admin rights for anything here. You use four things in hPanel: the Node.js app screen, MySQL databases, SSH (terminal) and cron jobs. File Manager or FTP is the fallback.
+
+A1 360 runs as **two Node.js web apps** made from the same zip, plus one MySQL database:
 
 | Part | Address (example) | What it is |
 |---|---|---|
@@ -11,6 +13,21 @@ A1 360 runs as **two Node.js web apps** from the same GitHub repository, plus on
 Staff only ever open `app.<domain>`. The domain is still open: replace `<domain>` once the CEO confirms it.
 
 Field names below follow hPanel's Node.js app screens. If a name differs in your hPanel, use the closest match.
+
+## 0. Build the zip (on your PC, every deploy)
+
+From the project folder:
+
+```
+npm run package
+```
+
+This writes `deploy/a1-360-<date>-<time>.zip` and prints how many files went in.
+
+- Only these go into the zip: `package.json`, `package-lock.json`, `.npmrc`, `tsconfig.base.json`, `apps/` and `packages/`.
+- These never go in: `.env*`, `AGENTS.md`, `CLAUDE.md`, `prompts/`, `node_modules`, builds and tests. The script stops if any of them slips into the list.
+- Hostinger installs the packages and builds from the zip. `.npmrc` makes it install the build tools too, even when `NODE_ENV=production` is set.
+- Before packaging, run `npm run typecheck`, `npm run lint` and `npm run test`, and package only when all three pass.
 
 ## 1. Database (once)
 
@@ -27,17 +44,16 @@ On your PC, make each secret with:
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
-You need one for `BETTER_AUTH_SECRET` and one for `CRON_SECRET`. Keep them in hPanel only, never in the repo or in chat.
+You need one for `BETTER_AUTH_SECRET` and one for `CRON_SECRET`. Keep them in hPanel only, never in the zip, the repo or a chat.
 
-## 3. API app (`api.<domain>`)
+## 3. API app (`api.<domain>`), first time
 
-hPanel → **Websites → Add website → Node.js app**, connect the GitHub repo, then:
+hPanel → **Websites → Add website → Node.js app** → **Upload your files** → choose the zip from step 0. Then:
 
 - **Node version:** 22 (or the highest LTS offered)
-- **Root directory:** the repo root
-- **Install / build command:**
-  `npm ci && npm run db:generate && npm run build -w @a1/api`
-- **Start command:** `npm run start -w @a1/api`
+- **Root directory:** the top of the zip (where `package.json` is)
+- **Build command (npm script):** `build:api`
+- **Start command (npm script):** `start:api`
 - **Environment variables:**
 
 | Name | Value |
@@ -53,12 +69,12 @@ hPanel → **Websites → Add website → Node.js app**, connect the GitHub repo
 
 Hostinger gives the app its port in `PORT`; the API uses it automatically.
 
-## 4. Web app (`app.<domain>`)
+## 4. Web app (`app.<domain>`), first time
 
-Add a second Node.js app from the same repo:
+Add a second Node.js app and upload **the same zip**:
 
-- **Install / build command:** `npm ci && npm run db:generate && npm run build -w @a1/web`
-- **Start command:** `npm run start -w @a1/web`
+- **Build command (npm script):** `build:web`
+- **Start command (npm script):** `start:web`
 - **Environment variables:**
 
 | Name | Value |
@@ -68,23 +84,36 @@ Add a second Node.js app from the same repo:
 
 `API_INTERNAL_URL` is read **at build time**. If you change it, rebuild the web app.
 
-## 5. Tables, roles and the first Admin
+## 5. Tables, roles and the first Admin (SSH)
 
-Run once after the first API deploy, and again after every deploy that adds a migration. Use hPanel's terminal (or SSH) in the repo folder, with the API's environment variables set:
+Run this after the first deploy, and again after every deploy that adds a migration (each feature's notes say when).
+
+1. hPanel → **Advanced → SSH access**, connect, and `cd` into the **API app's folder**. hPanel's Node.js app screen shows its path.
+2. The hPanel environment variables usually don't reach an SSH session, so type them in for this session only. `read -rs` keeps them off the screen and out of the shell history:
 
 ```
+read -rs DATABASE_URL && export DATABASE_URL
 npm run db:deploy
+```
+
+3. For the first deploy only, also set the Admin details and seed:
+
+```
+read -r ADMIN_EMAIL && export ADMIN_EMAIL
+read -r ADMIN_NAME && export ADMIN_NAME
+read -rs ADMIN_PASSWORD && export ADMIN_PASSWORD
 npm run db:seed
+exit
 ```
 
 - `db:deploy` creates or updates the tables. It never deletes data.
-- `db:seed` adds the 51 permissions and 9 roles, and creates the first Admin from `ADMIN_EMAIL` / `ADMIN_PASSWORD` if that account doesn't exist yet. It is safe to run on every deploy.
+- `db:seed` adds the 51 permissions and 9 roles, plus the day-one settings (status lists, service types, draft policy values). It creates the first Admin from `ADMIN_EMAIL` / `ADMIN_PASSWORD` if that account doesn't exist yet. It never overwrites something already there, so it is safe to run on every deploy.
 
-The Admin must change the password at first sign-in. After that, **remove `ADMIN_PASSWORD` from hPanel**.
+The first Admin is the CEO's account. The CEO holds every permission, so they can change company details, policy values (working days, start time, late rule) and numbering in Settings. The Admin must change the password at first sign-in. After that, **remove `ADMIN_PASSWORD` from hPanel**.
 
-The CEO's real email goes only in hPanel, never in the repo.
+The CEO's real email goes only in hPanel and the SSH session, never in the repo or the zip.
 
-## 6. Cron health check
+## 6. Cron health check (once)
 
 hPanel → **Advanced → Cron Jobs** → add a job every 15 minutes:
 
@@ -97,9 +126,31 @@ It returns `{"ok":true,"db":"up",…}`. A wrong or missing secret gives 401, and
 ## 7. Check the deploy
 
 1. Open `https://app.<domain>`: you land on the sign-in page.
-2. Sign in as the Admin, choose a new password, see the Home page and the Settings → Audit log.
-3. Run the cron command above by hand; expect `"db":"up"`.
+2. Sign in as the Admin, choose a new password, and check you see the Home page and Settings → Audit log.
+3. Run the cron command above by hand. Expect `"db":"up"`.
+
+## 8. Every later deploy
+
+1. On your PC: run the checks, then `npm run package`.
+2. hPanel → the **API** app → upload the new zip → build and restart.
+3. If the release adds a migration: SSH, `cd` into the API folder, `read -rs DATABASE_URL && export DATABASE_URL`, `npm run db:deploy` (and `npm run db:seed` if the feature's notes say so).
+4. hPanel → the **web** app → upload the same zip → build and restart.
+5. Repeat the checks in step 7.
+
+Deploy the API before the web app, so new pages never call an API that isn't there yet.
+
+## If the zip upload can't build the project
+
+Hostinger's zip flow may not handle npm workspaces (one zip holding both apps). If the build fails, use SSH instead:
+
+1. Upload the zip to the app's folder with **File Manager** (or FTP) and unzip it there, replacing the old files.
+2. Over SSH, in that folder: `npm ci`, then `npm run build:api` (or `build:web` for the web app).
+3. Restart the app from the Node.js app screen.
+
+## Uploaded files (from P2 on)
+
+Photos and documents that staff upload will be kept **outside** the app folders, because every new zip replaces the app's files. Their folder is set by an environment variable, and P2 gives the details.
 
 ## Later: moving to a VPS
 
-The same repo runs on a VPS: MySQL stays, `npm ci && npm run build`, then run both start commands under a process manager (for example pm2) behind nginx. Only the environment variables move.
+The same code runs on a VPS: MySQL stays, `npm ci && npm run build`, then run `start:api` and `start:web` under a process manager (for example pm2) behind nginx. Only the environment variables move.
