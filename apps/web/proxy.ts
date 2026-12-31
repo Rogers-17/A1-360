@@ -3,7 +3,8 @@ import { NextResponse, type NextRequest } from 'next/server';
 // Optimistic check only: no session cookie → sign-in page. The API checks
 // the session itself (expiry, idle time, permissions) on every request.
 const SESSION_COOKIES = ['a1360.session_token', '__Secure-a1360.session_token'];
-const PUBLIC_PATHS = ['/sign-in'];
+// /door is the check-in tablet: it has no user session, only its own screen cookie.
+const PUBLIC_PATHS = ['/sign-in', '/door'];
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;

@@ -40,3 +40,6 @@ export function queryString(values: Record<string, string | number | undefined |
 
 /** One value from a page's search params (the first, when repeated). */
 export const firstParam = (value: string | string[] | undefined): string => (Array.isArray(value) ? (value[0] ?? '') : (value ?? ''));
+
+/** Today's date in Monrovia, YYYY-MM-DD. */
+export const todayInMonrovia = (now: Date = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE }).format(now);
