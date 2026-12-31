@@ -25,6 +25,6 @@ export const errorHandler: ErrorRequestHandler = (error, req, res, _next) => {
     res.status(400).json({ error: { code: 'invalid_json', message: 'The request body is not valid JSON.' } });
     return;
   }
-  console.error('[api] %s %s failed:', req.method, req.path, error instanceof Error ? error.stack : error);
+  console.error(`[api] ${req.method} ${req.path} failed:`, error instanceof Error ? error.stack : error);
   res.status(500).json({ error: { code: 'server_error', message: 'Something went wrong. Please try again.' } });
 };
