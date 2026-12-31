@@ -39,10 +39,24 @@ model User {
   numberingUpdates    NumberSequence[]     @relation("NumberingUpdatedBy")
 
   // P2 people
-  employee            Employee?
-  personalProfile     PersonalProfile?
-  departmentsRetired  Department[]         @relation("DepartmentDeactivatedBy")
-  employmentsEnded    Employee[]           @relation("EmploymentEndedBy")
+  employee           Employee?
+  personalProfile    PersonalProfile?
+  departmentsRetired Department[]     @relation("DepartmentDeactivatedBy")
+  employmentsEnded   Employee[]       @relation("EmploymentEndedBy")
+
+  // P3 employee record
+  documentsUploaded EmployeeDocument[] @relation("DocumentUploadedBy")
+
+  // P3 attendance
+  attendanceDevice     AttendanceDevice?
+  phoneRequests        PhoneChangeRequest[]   @relation("PhoneRequestFor")
+  phoneRequestsDecided PhoneChangeRequest[]   @relation("PhoneRequestDecidedBy")
+  correctionsRequested AttendanceCorrection[] @relation("CorrectionRequestedBy")
+  correctionsDecided   AttendanceCorrection[] @relation("CorrectionDecidedBy")
+  doorScreensCreated   DoorScreen[]           @relation("DoorScreenCreatedBy")
+  printedCodesCreated  PrintedCode[]          @relation("PrintedCodeCreatedBy")
+  printedCodesStopped  PrintedCode[]          @relation("PrintedCodeStoppedBy")
+  holidaysAdded        AttendanceHoliday[]    @relation("HolidayAddedBy")
 
   @@map("user")
 }
@@ -353,8 +367,17 @@ model Department {
   @@map("department")
 }
 
+enum ContractType {
+  permanent
+  fixed_term
+  probation
+  casual
+  intern
+  consultant
+}
+
 /// The staff register: one record per person employed, tied to their
-/// account for life. Deliberately holds no pay fields.
+/// account for life. Pay lives apart, in EmployeePay (HR only).
 model Employee {
   id           Int         @id @default(autoincrement())
   userId       String      @unique @db.VarChar(36)
@@ -377,6 +400,19 @@ model Employee {
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
 
+  // P3 employment and contract (HR edits; hrNotes is seen by HR only).
+  contractType    ContractType           @default(permanent)
+  contractEndsOn  DateTime?              @db.Date
+  probationEndsOn DateTime?              @db.Date
+  workLocation    String                 @default("") @db.VarChar(80)
+  qualification   String                 @default("") @db.VarChar(200)
+  workExperience  String                 @default("") @db.VarChar(500)
+  hrNotes         String                 @default("") @db.VarChar(1000)
+  pay             EmployeePay?
+  documents       EmployeeDocument[]
+  scans           AttendanceScan[]
+  corrections     AttendanceCorrection[]
+
   @@index([supervisorId])
   @@index([departmentId])
   @@map("employee")
@@ -385,24 +421,303 @@ model Employee {
 /// What a person tells colleagues about themselves. Nothing here grants
 /// access or affects pay. Shown to the person; HR sees the emergency contact.
 model PersonalProfile {
-  id                    Int       @id @default(autoincrement())
-  userId                String    @unique @db.VarChar(36)
-  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  photoKey              String?   @db.VarChar(80)
+  id                    Int            @id @default(autoincrement())
+  userId                String         @unique @db.VarChar(36)
+  user                  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  photoKey              String?        @db.VarChar(80)
   photoUpdatedAt        DateTime?
-  dateOfBirth           DateTime? @db.Date
-  showBirthday          Boolean   @default(true)
-  bio                   String    @default("") @db.VarChar(280)
-  personalPhone         String?   @db.VarChar(32)
-  address               String    @default("") @db.VarChar(200)
-  emergencyName         String?   @db.VarChar(120)
-  emergencyRelationship String?   @db.VarChar(60)
-  emergencyPhone        String?   @db.VarChar(32)
-  linkedinUrl           String?   @db.VarChar(200)
-  xUrl                  String?   @db.VarChar(200)
-  facebookUrl           String?   @db.VarChar(200)
-  websiteUrl            String?   @db.VarChar(200)
-  updatedAt             DateTime  @updatedAt
+  dateOfBirth           DateTime?      @db.Date
+  showBirthday          Boolean        @default(true)
+  bio                   String         @default("") @db.VarChar(280)
+  personalPhone         String?        @db.VarChar(32)
+  address               String         @default("") @db.VarChar(200)
+  emergencyName         String?        @db.VarChar(120)
+  emergencyRelationship String?        @db.VarChar(60)
+  emergencyPhone        String?        @db.VarChar(32)
+  // P3: personal details the person keeps up to date; HR reads them.
+  gender                Gender?
+  maritalStatus         MaritalStatus?
+  fatherName            String?        @db.VarChar(120)
+  motherName            String?        @db.VarChar(120)
+  permanentAddress      String         @default("") @db.VarChar(200)
+  linkedinUrl           String?        @db.VarChar(200)
+  xUrl                  String?        @db.VarChar(200)
+  facebookUrl           String?        @db.VarChar(200)
+  websiteUrl            String?        @db.VarChar(200)
+  updatedAt             DateTime       @updatedAt
 
   @@map("personal_profile")
+}
+
+enum Gender {
+  female
+  male
+}
+
+enum MaritalStatus {
+  single
+  married
+  divorced
+  widowed
+}
+
+// ---------------------------------------------------------------------------
+// P3 employee record: pay and documents (after Smart School's staff table).
+// ---------------------------------------------------------------------------
+
+enum Currency {
+  USD
+  LRD
+}
+
+/// Bank, tax and pay details. Seen and edited only by HR with scope "all";
+/// the person sees their own bank and tax numbers, never through a list.
+/// Salary is recorded only while the hr_salary_fields_enabled policy is on.
+model EmployeePay {
+  employeeId       Int      @id
+  employee         Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  bankName         String   @default("") @db.VarChar(80)
+  bankBranch       String   @default("") @db.VarChar(80)
+  accountName      String   @default("") @db.VarChar(120)
+  accountNumber    String   @default("") @db.VarChar(40)
+  payGrade         String   @default("") @db.VarChar(40)
+  basicSalary      Decimal? @db.Decimal(12, 2)
+  salaryCurrency   Currency @default(USD)
+  socialSecurityNo String   @default("") @db.VarChar(40)
+  taxId            String   @default("") @db.VarChar(40)
+  updatedAt        DateTime @updatedAt
+
+  @@map("employee_pay")
+}
+
+enum DocumentType {
+  cv
+  id_document
+  contract
+  appointment_letter
+  certificate
+  resignation_letter
+  other
+}
+
+/// A file kept on the staff record. Never overwritten: a new upload is a new
+/// row. Files live in UPLOADS_DIR/documents and are sent only by the API.
+model EmployeeDocument {
+  id           Int          @id @default(autoincrement())
+  employeeId   Int
+  employee     Employee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  type         DocumentType
+  title        String       @db.VarChar(120)
+  fileKey      String       @unique @db.VarChar(80)
+  mimeType     String       @db.VarChar(40)
+  sizeBytes    Int
+  uploadedById String?      @db.VarChar(36)
+  uploadedBy   User?        @relation("DocumentUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime     @default(now())
+
+  @@index([employeeId])
+  @@map("employee_document")
+}
+
+// ---------------------------------------------------------------------------
+// P3 attendance. Scans are append-only and never edited; corrections sit
+// beside them. Days are worked out when read (no stored day table: Palm
+// Nova's rebuilt-by-date table lost the day before). Server time only.
+// No location is collected in P3 (Rogers, 30 Dec 2026).
+// ---------------------------------------------------------------------------
+
+enum ScanResult {
+  accepted
+  refused
+}
+
+enum ScanKind {
+  in
+  out
+}
+
+enum ScanMethod {
+  door_screen
+  printed_code
+}
+
+enum ScanRefusal {
+  code_unknown
+  code_expired
+  code_stopped
+  screen_unpaired
+  device_tied
+  device_shared
+  too_soon
+}
+
+/// Every check-in attempt, accepted or refused (the refused ones are the
+/// "today's scans" log). Never updated, except to add an optional late reason.
+model AttendanceScan {
+  id            Int                    @id @default(autoincrement())
+  employeeId    Int
+  employee      Employee               @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  result        ScanResult
+  refusedReason ScanRefusal?
+  kind          ScanKind?
+  /// Server time. The phone's clock is never used.
+  at            DateTime
+  method        ScanMethod?
+  doorScreenId  Int?
+  doorScreen    DoorScreen?            @relation(fields: [doorScreenId], references: [id], onDelete: SetNull)
+  printedCodeId Int?
+  printedCode   PrintedCode?           @relation(fields: [printedCodeId], references: [id], onDelete: SetNull)
+  /// SHA-256 of the phone's device cookie.
+  deviceHash    String?                @db.Char(64)
+  userAgent     String?                @db.VarChar(200)
+  lateReason    String?                @db.VarChar(200)
+  /// The phone's id for this attempt, so a double tap records once.
+  requestId     String                 @db.VarChar(64)
+  corrections   AttendanceCorrection[]
+
+  @@unique([employeeId, requestId])
+  @@index([employeeId, at])
+  @@index([at, result])
+  @@index([deviceHash, at])
+  @@map("attendance_scan")
+}
+
+enum CorrectionType {
+  add_in
+  add_out
+  change_time
+  void_scan
+  leave_paid
+  leave_unpaid
+  off_site
+  excused
+}
+
+enum CorrectionStatus {
+  requested
+  approved
+  rejected
+}
+
+/// A fix to one person's day. Only approved corrections count. The scan it
+/// touches is never changed.
+model AttendanceCorrection {
+  id            Int              @id @default(autoincrement())
+  employeeId    Int
+  employee      Employee         @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  day           DateTime         @db.Date
+  type          CorrectionType
+  scanId        Int?
+  scan          AttendanceScan?  @relation(fields: [scanId], references: [id], onDelete: Restrict)
+  newTime       DateTime?
+  reasonCode    String           @db.VarChar(30)
+  note          String           @default("") @db.VarChar(500)
+  status        CorrectionStatus
+  requestedById String?          @db.VarChar(36)
+  requestedBy   User?            @relation("CorrectionRequestedBy", fields: [requestedById], references: [id], onDelete: SetNull)
+  decidedById   String?          @db.VarChar(36)
+  decidedBy     User?            @relation("CorrectionDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt     DateTime?
+  rejectReason  String?          @db.VarChar(300)
+  createdAt     DateTime         @default(now())
+
+  @@index([employeeId, day])
+  @@index([status])
+  @@map("attendance_correction")
+}
+
+/// A tablet by the door showing a code that changes every few seconds.
+/// Paired once; only hashes of its cookie and pairing link are kept.
+model DoorScreen {
+  id               Int              @id @default(autoincrement())
+  name             String           @db.VarChar(60)
+  place            String           @db.VarChar(80)
+  rotationSeconds  Int              @default(20)
+  cookieHash       String?          @unique @db.Char(64)
+  pairingHash      String?          @unique @db.Char(64)
+  pairingExpiresAt DateTime?
+  pairedAt         DateTime?
+  lastSeenAt       DateTime?
+  isActive         Boolean          @default(true)
+  createdById      String?          @db.VarChar(36)
+  createdBy        User?            @relation("DoorScreenCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  scans            AttendanceScan[]
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  @@map("door_screen")
+}
+
+/// The printed fallback code. A new version for a place stops the old one;
+/// every code has an end date; stopping is final.
+model PrintedCode {
+  id          Int              @id @default(autoincrement())
+  place       String           @db.VarChar(80)
+  version     Int
+  token       String           @unique @db.Char(32)
+  /// Valid up to and including this day.
+  validUntil  DateTime         @db.Date
+  stoppedAt   DateTime?
+  stoppedById String?          @db.VarChar(36)
+  stoppedBy   User?            @relation("PrintedCodeStoppedBy", fields: [stoppedById], references: [id], onDelete: SetNull)
+  stopReason  String?          @db.VarChar(300)
+  createdById String?          @db.VarChar(36)
+  createdBy   User?            @relation("PrintedCodeCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  scans       AttendanceScan[]
+  createdAt   DateTime         @default(now())
+
+  @@unique([place, version])
+  @@map("printed_code")
+}
+
+/// The phone an account is tied to, while the one-phone switch is on.
+model AttendanceDevice {
+  userId     String   @id @db.VarChar(36)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceHash String   @db.Char(64)
+  tiedAt     DateTime
+
+  @@map("attendance_device")
+}
+
+enum PhoneRequestStatus {
+  pending
+  moved
+  declined
+}
+
+model PhoneChangeRequest {
+  id          Int                @id @default(autoincrement())
+  userId      String             @db.VarChar(36)
+  user        User               @relation("PhoneRequestFor", fields: [userId], references: [id], onDelete: Cascade)
+  deviceHash  String             @db.Char(64)
+  status      PhoneRequestStatus @default(pending)
+  decidedById String?            @db.VarChar(36)
+  decidedBy   User?              @relation("PhoneRequestDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt   DateTime?
+  createdAt   DateTime           @default(now())
+
+  @@index([status])
+  @@map("phone_change_request")
+}
+
+/// Days nobody is expected at work. P11 takes this over as the public holiday list.
+model AttendanceHoliday {
+  day         DateTime @id @db.Date
+  name        String   @db.VarChar(80)
+  createdById String?  @db.VarChar(36)
+  createdBy   User?    @relation("HolidayAddedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+
+  @@map("attendance_holiday")
+}
+
+/// One row per scheduled job per day, so a repeated cron call does nothing.
+model CronRun {
+  job   String   @db.VarChar(40)
+  day   DateTime @db.Date
+  ranAt DateTime @default(now())
+
+  @@id([job, day])
+  @@map("cron_run")
 }
