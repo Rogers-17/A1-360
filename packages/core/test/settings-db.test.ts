@@ -65,10 +65,10 @@ describe.skipIf(!url)('settings in the database', () => {
 
   it('seeds once, and a second run adds nothing', async () => {
     const first = await seedSettings(db);
-    expect(first).toMatchObject({ company: true, statuses: 7, serviceTypes: 3, questions: 16, policies: 4, sequences: 8 });
+    expect(first).toMatchObject({ company: true, statuses: 7, serviceTypes: 3, questions: 16, policies: 7, sequences: 8 });
     const second = await seedSettings(db);
     expect(second).toEqual({ company: false, statuses: 0, serviceTypes: 0, questions: 0, policies: 0, sequences: 0 });
-    expect(await db.policySetting.count({ where: { isDraft: true } })).toBe(4);
+    expect(await db.policySetting.count({ where: { isDraft: true } })).toBe(7);
   });
 
   it('gives out numbers in order, and never the same one twice under load', async () => {
@@ -151,6 +151,7 @@ describe.skipIf(!url)('settings in the database', () => {
     const entries = await db.auditEntry.findMany({ where: { action: 'policy.changed' } });
     expect(entries).toHaveLength(2);
     expect(entries.every((e) => (e.details as { reason?: string }).reason === 'CEO memo, 30 Dec 2026')).toBe(true);
-    expect(await db.policySetting.count({ where: { isDraft: true } })).toBe(2);
+    // Rest days, the threshold and the three P3 switches are still drafts.
+    expect(await db.policySetting.count({ where: { isDraft: true } })).toBe(5);
   });
 });

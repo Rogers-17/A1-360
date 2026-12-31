@@ -154,6 +154,15 @@ export function PolicyForm({ policy }: { policy: PolicyView }) {
                 </span>
                 <input className="input" inputMode="decimal" value={value} onChange={(e) => set(item.key, e.target.value)} {...a11y} />
               </div>
+            ) : item.choices ? (
+              <select className="select max-w-48" value={value} onChange={(e) => set(item.key, e.target.value)} {...a11y}>
+                {value === '' && <option value="">Not set</option>}
+                {item.choices.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
             ) : (
               <input
                 className="input max-w-48"

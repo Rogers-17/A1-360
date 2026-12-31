@@ -24,11 +24,15 @@ export const POLICY_KEYS = [
   'attendance_office_longitude',
   'attendance_geofence_radius_m',
   'leave_tracked_from',
+  // P3
+  'hr_salary_fields_enabled',
+  'attendance_one_phone',
+  'attendance_absence_email_at',
 ] as const;
 
 export type PolicyKey = (typeof POLICY_KEYS)[number];
 
-export type PolicyGroup = 'attendance' | 'working_week' | 'approvals' | 'office_location' | 'leave';
+export type PolicyGroup = 'attendance' | 'working_week' | 'approvals' | 'office_location' | 'leave' | 'people';
 
 export type PolicyDefinition = {
   key: PolicyKey;
@@ -39,6 +43,8 @@ export type PolicyDefinition = {
   onPolicyScreen: boolean;
   /** Returns the stored form of the value, or throws PolicyValueError with a message for the person. */
   normalise: (raw: string) => string;
+  /** A fixed list of values, shown as a select. */
+  choices?: ReadonlyArray<{ value: string; label: string }>;
 };
 
 export class PolicyValueError extends Error {}
@@ -68,6 +74,17 @@ export function normaliseTimeOfDay(value: string, message: string): string {
   const hour = asInt(match[1]!, 0, 23, message);
   const minute = asInt(match[2]!, 0, 59, message);
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+const ON_OFF = [
+  { value: 'off', label: 'Off' },
+  { value: 'on', label: 'On' },
+] as const;
+
+function onOff(value: string): string {
+  const v = value.toLowerCase();
+  if (v !== 'on' && v !== 'off') fail('Choose on or off.');
+  return v;
 }
 
 /** Weekday numbers as Palm Nova stores them: Monday 0 … Sunday 6. */
@@ -176,6 +193,34 @@ export const POLICIES: Record<PolicyKey, PolicyDefinition> = {
       return v;
     },
   },
+  hr_salary_fields_enabled: {
+    key: 'hr_salary_fields_enabled',
+    group: 'people',
+    label: 'Record salaries on the staff record',
+    description:
+      'Off: HR records bank and tax details only. On: HR can also record pay grade and basic salary. Recording pay is the CEO’s decision.',
+    onPolicyScreen: true,
+    choices: ON_OFF,
+    normalise: onOff,
+  },
+  attendance_one_phone: {
+    key: 'attendance_one_phone',
+    group: 'attendance',
+    label: 'Tie each account to one phone',
+    description:
+      'On: staff check in only from the phone they first used; HR moves the tie when someone changes phone. Either way, one phone cannot check in two people on the same day.',
+    onPolicyScreen: true,
+    choices: ON_OFF,
+    normalise: onOff,
+  },
+  attendance_absence_email_at: {
+    key: 'attendance_absence_email_at',
+    group: 'attendance',
+    label: 'Email supervisors about absences at',
+    description: 'On working days at this time, each supervisor gets a list of their people who have not checked in. "off" sends nothing.',
+    onPolicyScreen: true,
+    normalise: (v) => (v.toLowerCase() === 'off' ? 'off' : normaliseTimeOfDay(v, 'Write off, or a time of day like 10:00.')),
+  },
 };
 
 export function isPolicyKey(value: string): value is PolicyKey {
@@ -234,6 +279,20 @@ export function restDays(raw: string | null | undefined): number[] | null {
   return read.ok ? read.value.split(',').map(Number) : null;
 }
 
+/** An on/off policy; anything unreadable counts as off (fail closed for switches that widen what is recorded or enforced). */
+export function policySwitch(key: 'hr_salary_fields_enabled' | 'attendance_one_phone', raw: string | null | undefined): boolean {
+  const read = readPolicy(key, raw);
+  return read.ok && read.value === 'on';
+}
+
+/** Minutes after midnight to send the absence email, or null when off or unreadable. */
+export function absenceEmailMinutes(raw: string | null | undefined): number | null {
+  const read = readPolicy('attendance_absence_email_at', raw);
+  if (!read.ok || read.value === 'off') return null;
+  const [h, m] = read.value.split(':').map(Number) as [number, number];
+  return h * 60 + m;
+}
+
 /** The threshold as a decimal string (money is never a float), or null. */
 export function requisitionThreshold(raw: string | null | undefined): string | null {
   const read = readPolicy('requisition_approval_threshold', raw);
@@ -247,4 +306,8 @@ export const POLICY_DRAFTS: ReadonlyArray<{ key: PolicyKey; value: string }> = [
   // Monday to Saturday are full working days; Sunday is the rest day (Rogers, 30 Dec 2026).
   { key: 'leave_rest_days', value: '6' },
   { key: 'requisition_approval_threshold', value: '5000' },
+  // P3 (Rogers, 30 Dec 2026): all start off until the CEO decides.
+  { key: 'hr_salary_fields_enabled', value: 'off' },
+  { key: 'attendance_one_phone', value: 'off' },
+  { key: 'attendance_absence_email_at', value: 'off' },
 ];

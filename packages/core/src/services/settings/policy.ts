@@ -17,6 +17,7 @@ const GROUP_LABELS: Partial<Record<PolicyGroup, string>> = {
   attendance: 'Attendance',
   working_week: 'Working week',
   approvals: 'Approvals',
+  people: 'Staff records',
 };
 
 export type PolicyItemView = {
@@ -24,6 +25,7 @@ export type PolicyItemView = {
   label: string;
   description: string;
   value: string | null;
+  choices: { value: string; label: string }[] | null;
   isDraft: boolean;
   updatedBy: string | null;
   updatedAt: string | null;
@@ -62,6 +64,7 @@ export async function getPolicy(db: PrismaClient): Promise<PolicyView> {
       label: def.label,
       description: def.description,
       value: row?.value ?? null,
+      choices: def.choices ? [...def.choices] : null,
       isDraft: row?.isDraft ?? false,
       updatedBy: row && !row.isDraft ? (row.updatedBy?.name ?? null) : null,
       updatedAt: row && !row.isDraft ? row.updatedAt.toISOString() : null,

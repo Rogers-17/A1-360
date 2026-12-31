@@ -8,8 +8,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  absenceEmailMinutes,
   checkPolicyValue,
   latenessPolicy,
+  policySwitch,
   POLICY_DRAFTS,
   readPolicy,
   requisitionThreshold,
@@ -108,5 +110,29 @@ describe('day-one drafts', () => {
   it('are all valid, and Sunday is the only rest day (Monday to Saturday are full days)', () => {
     for (const draft of POLICY_DRAFTS) expect(ok(draft.key, draft.value)).toBe(true);
     expect(POLICY_DRAFTS.find((d) => d.key === 'leave_rest_days')?.value).toBe('6');
+  });
+});
+
+describe('P3 switches', () => {
+  it('accepts on and off only, and reads anything else as off', () => {
+    expect(checkPolicyValue('attendance_one_phone', 'ON')).toEqual({ ok: true, value: 'on' });
+    expect(ok('hr_salary_fields_enabled', 'yes')).toBe(false);
+    expect(policySwitch('hr_salary_fields_enabled', 'on')).toBe(true);
+    expect(policySwitch('hr_salary_fields_enabled', 'yes')).toBe(false);
+    expect(policySwitch('attendance_one_phone', null)).toBe(false);
+  });
+
+  it('takes "off" or a time for the absence email', () => {
+    expect(checkPolicyValue('attendance_absence_email_at', '9:30')).toEqual({ ok: true, value: '09:30' });
+    expect(checkPolicyValue('attendance_absence_email_at', 'Off')).toEqual({ ok: true, value: 'off' });
+    expect(ok('attendance_absence_email_at', 'ten')).toBe(false);
+    expect(absenceEmailMinutes('10:00')).toBe(600);
+    expect(absenceEmailMinutes('off')).toBeNull();
+    expect(absenceEmailMinutes(null)).toBeNull();
+  });
+
+  it('seeds all three switched off, as drafts', () => {
+    const drafts = Object.fromEntries(POLICY_DRAFTS.map((d) => [d.key, d.value]));
+    expect(drafts).toMatchObject({ hr_salary_fields_enabled: 'off', attendance_one_phone: 'off', attendance_absence_email_at: 'off' });
   });
 });
