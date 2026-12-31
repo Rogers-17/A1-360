@@ -13,6 +13,7 @@ const ROUTES: { method: 'get' | 'post' | 'patch' | 'delete'; path: string; needs
   { method: 'get', path: '/api/v1/attendance/month', needs: 'view_attendance_records' },
   { method: 'get', path: '/api/v1/employees/1/attendance', needs: 'view_attendance_records' },
   { method: 'get', path: '/api/v1/attendance/month.csv', needs: 'view_attendance_reports' },
+  { method: 'get', path: '/api/v1/attendance/register.csv', needs: 'view_attendance_reports' },
   { method: 'get', path: '/api/v1/attendance/corrections', needs: 'correct_attendance' },
   { method: 'post', path: '/api/v1/attendance/corrections', needs: 'correct_attendance' },
   { method: 'post', path: '/api/v1/attendance/corrections/1/approve', needs: 'correct_attendance' },

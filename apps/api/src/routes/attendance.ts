@@ -38,6 +38,7 @@ import {
   myAttendance,
   pairScreen,
   printSheet,
+  registerCsv,
   rejectCorrection,
   removeHoliday,
   requestCorrection,
@@ -126,6 +127,13 @@ export function attendanceRoutes(deps: AppDeps): Router {
     const { month, csv } = await monthCsv(deps.db, actorOf(req), parseQuery(monthQuery, req.query).month, deps.now());
     res.set('Cache-Control', 'private, no-store');
     res.attachment(`attendance-${month}.csv`);
+    res.type('text/csv; charset=utf-8').send(`\uFEFF${csv}`);
+  });
+
+  router.get('/attendance/register.csv', requirePermission('view_attendance_reports'), async (req, res) => {
+    const { month, csv } = await registerCsv(deps.db, actorOf(req), parseQuery(monthQuery, req.query).month, deps.now());
+    res.set('Cache-Control', 'private, no-store');
+    res.attachment(`attendance-register-${month}.csv`);
     res.type('text/csv; charset=utf-8').send(`\uFEFF${csv}`);
   });
 
