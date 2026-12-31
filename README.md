@@ -17,7 +17,7 @@ docs/          Phase plan, permissions guide and the Hostinger deploy guide
 Needs Node 22 or newer and MySQL 8 (Workbench is fine).
 
 1. In MySQL Workbench, create three empty databases: `a1360_dev`, `a1360_shadow` (Prisma uses it for migrations) and `a1360_test`. Create a user that can use all three.
-2. Copy `.env.example` to `.env` in this folder and fill it in (database URLs, two secrets, first Admin).
+2. Copy `.env.example` to `.env` in this folder and fill it in (database URLs, three secrets, first Admin).
 3. Install and set up the database:
    ```
    npm install
@@ -42,6 +42,8 @@ GitHub Actions runs the same checks on every push and pull request (`.github/wor
 
 Permissions and record scopes: see [docs/authorization.md](docs/authorization.md).
 
-Staff photos are stored in `UPLOADS_DIR` (locally `apps/api/.uploads`, git-ignored).
+Staff photos and staff documents are stored in `UPLOADS_DIR` (locally `apps/api/.uploads`, git-ignored).
+
+Attendance: staff check in by scanning the door screen (`/door` on a paired tablet) or a printed code with their phone's camera. Door codes are signed with `ATTENDANCE_QR_SECRET`. To try it locally, add a screen in HR → Check-in codes, open its pairing link in another browser window, then open the code's link while signed in.
 
 Deploying: see [docs/deploy-hostinger.md](docs/deploy-hostinger.md). Production addresses: web `https://360.a1lib.com`, API `https://api.a1lib.com`.

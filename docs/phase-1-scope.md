@@ -24,7 +24,7 @@ Goal (CEO direction, 30 Dec 2026): everything Palm Nova built in their Django st
 | P0 | System foundation | Implemented; verification needed |
 | P1 | Company and system settings | Implemented; verification needed |
 | P2 | Users, roles and employees | Implemented; verification needed |
-| P3 | QR and GPS attendance | Planned |
+| P3 | Fuller staff record and QR attendance (GPS deferred) | Implemented; verification needed |
 | P4 | Customer management | Planned |
 | P5 | Field operations and assessments | Planned |
 | P6 | Dashboards and search (go-live set) | Planned |
@@ -101,12 +101,19 @@ Covers:
   - each account is tied to the first phone that checks in;
   - staff send a request to change phones;
   - HR approves it.
-- **GPS check-in:** at the office, within the geofence. Site check-in against the day's field job comes with P5, within a set radius (default 150 m, editable).
+- **GPS check-in: deferred** (Rogers, 31 Dec 2026). P3 never asks for or stores a location. Door codes rely on changing every few seconds; a printed code works anywhere until it is stopped or expires, and the screens say so. Office and site geofencing can come with P5.
 - **Clear messages:** "Code expired or not recognised — scan the screen again". Never "not configured" (a lesson from Smart School).
 - **Late rule:** after workday start plus grace (draft: 8:00 + 15 min). It's a policy setting and needs the CEO's written OK.
 - **Absence emails:** a cron job (hPanel) after the cut-off time.
 
 Until leave management (P11) is built, a day of approved leave shows as absent. HR marks it with a correction and the reason "on leave".
+
+**As built (31 Dec 2026):**
+- Days are worked out from scans plus approved corrections every time; there is no stored day table, so a later day can never wipe an earlier one. Corrections sit beside the scans and never change them. Nobody corrects or approves their own attendance.
+- Server time only; one check-in at a time per person (row lock); a repeated request is answered once. Refused scans are kept with their reason.
+- "One phone, one person a day" always applies. Tying each account to one phone (`attendance_one_phone`) and the absence email time (`attendance_absence_email_at`) are policy switches, seeded as drafts and off.
+- Part A adds contract terms, personal details (HR only), bank and tax details, salary behind the draft switch `hr_salary_fields_enabled` (off), and documents (PDF, JPEG or PNG up to 10 MB; supervisors see CVs and certificates but not contracts).
+- Screens: My attendance, Check in (phone), HR → Attendance (today, month with payroll CSV, corrections, holidays), HR → Check-in codes (door screens, printed codes, phone requests, today's scans), the door screen at `/door`, and the Attendance, Documents and Pay tabs on a staff record.
 
 Canvas: CheckInScreen, MobileCheckIn, CheckInCodes, Attendance, MyAttendance.
 

@@ -44,7 +44,7 @@ On your PC, make each secret with:
 node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ```
 
-You need one for `BETTER_AUTH_SECRET` and one for `CRON_SECRET`. Keep them in hPanel only, never in the zip, the repo or a chat.
+You need one each for `BETTER_AUTH_SECRET`, `CRON_SECRET` and `ATTENDANCE_QR_SECRET`. Keep them in hPanel only, never in the zip, the repo or a chat.
 
 ## 3. API app (`api.a1lib.com`), first time
 
@@ -63,6 +63,7 @@ hPanel → **Websites → Add website → Node.js app** → **Upload your files*
 | `APP_URL` | `https://360.a1lib.com` |
 | `BETTER_AUTH_SECRET` | from step 2 |
 | `CRON_SECRET` | from step 2 |
+| `ATTENDANCE_QR_SECRET` | from step 2 (signs the door-screen codes) |
 | `TRUST_PROXY` | `true` (so the audit log shows staff IPs, not the web app's) |
 | `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_PASSWORD` | the first Admin (see step 5) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | the A-1 mailbox SMTP details, when ready |
@@ -124,7 +125,15 @@ hPanel → **Advanced → Cron Jobs** → add a job every 15 minutes:
 curl -fsS -H "x-a1-cron-secret: YOUR_CRON_SECRET" https://api.a1lib.com/api/cron/health
 ```
 
-It returns `{"ok":true,"db":"up",…}`. A wrong or missing secret gives 401, and a database problem gives 503. Later jobs (absence emails, nightly export) follow the same pattern.
+It returns `{"ok":true,"db":"up",…}`. A wrong or missing secret gives 401, and a database problem gives 503. Later jobs (nightly export) follow the same pattern.
+
+**Absence email (P3).** Add a second job every 15 minutes:
+
+```
+curl -fsS -H "x-a1-cron-secret: YOUR_CRON_SECRET" https://api.a1lib.com/api/cron/attendance-absent
+```
+
+It sends nothing until a time is set in Settings → Policy → "Absence email" (off by default; turning it on needs the CEO's written approval, logged in the Decision Register). After that time on a working day it emails each supervisor the people in their team who have not checked in, and HR the whole list, once a day. A repeated call answers `{"sent":0,"reason":"already_sent"}`.
 
 ## 7. Check the deploy
 
@@ -138,6 +147,7 @@ It returns `{"ok":true,"db":"up",…}`. A wrong or missing secret gives 401, and
 1. On your PC: run the checks, then `npm run package`.
 2. hPanel → the **API** app → upload the new zip → build and restart.
 3. If the release adds a migration: SSH, `cd` into the API folder, `read -rs DATABASE_URL && export DATABASE_URL`, `npm run db:deploy` (and `npm run db:seed` if the feature's notes say so).
+   - **P3 release:** add `ATTENDANCE_QR_SECRET` to the API app's environment first (step 2), then run `npm run db:deploy` and `npm run db:seed` (the seed adds the three new draft policy values) and add the absence-email cron job from step 6. Set up each door tablet from HR → Check-in codes → Pairing link.
 4. hPanel → the **web** app → upload the same zip → build and restart.
 5. Repeat the checks in step 7.
 
