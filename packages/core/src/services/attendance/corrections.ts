@@ -1,8 +1,8 @@
 import type { Prisma, PrismaClient } from '../../generated/prisma/client';
 import type { PermissionMap } from '../../auth/permissions';
-import { dayOf, atTime, startOfDay, timeOfDay } from '../../attendance/time';
+import { dayOf, atTime, nextDay, startOfDay, timeOfDay } from '../../attendance/time';
 import { CORRECTION_REASONS, CORRECTION_TYPE_LABELS } from '../../attendance/labels';
-import type { CorrectionInput } from '../../attendance/schemas';
+import type { CorrectionInput, DayCorrectionInput } from '../../attendance/schemas';
 import { audit } from '../../audit';
 import { conflict, invalid, notFound, RuleError, type Actor } from '../errors';
 import { attendanceScope } from './common';
@@ -113,50 +113,104 @@ async function checkCorrection(db: PrismaClient, e: Employee, input: CorrectionI
   return { newTime, scanId };
 }
 
-async function create(
+/** Checks each correction, writes them all or none, then audits each. */
+async function createMany(
   db: PrismaClient,
   actor: Actor,
   e: Employee,
-  input: CorrectionInput,
+  inputs: CorrectionInput[],
   now: Date,
   status: 'requested' | 'approved',
-): Promise<CorrectionView> {
-  const { newTime, scanId } = await checkCorrection(db, e, input, now);
-  const row = await db.attendanceCorrection.create({
-    data: {
-      employeeId: e.id,
-      day: startOfDay(input.day),
-      type: input.type,
-      scanId,
-      newTime,
-      reasonCode: input.reasonCode,
-      note: input.note,
-      status,
-      requestedById: actor.userId,
-      ...(status === 'approved' ? { decidedById: actor.userId, decidedAt: now } : {}),
-    },
-    select: correctionSelect,
+): Promise<CorrectionView[]> {
+  const checked: { input: CorrectionInput; newTime: Date | null; scanId: number | null }[] = [];
+  for (const input of inputs) checked.push({ input, ...(await checkCorrection(db, e, input, now)) });
+  const rows = await db.$transaction(async (tx) => {
+    const out = [];
+    for (const { input, newTime, scanId } of checked) {
+      out.push(
+        await tx.attendanceCorrection.create({
+          data: {
+            employeeId: e.id,
+            day: startOfDay(input.day),
+            type: input.type,
+            scanId,
+            newTime,
+            reasonCode: input.reasonCode,
+            note: input.note,
+            status,
+            requestedById: actor.userId,
+            ...(status === 'approved' ? { decidedById: actor.userId, decidedAt: now } : {}),
+          },
+          select: correctionSelect,
+        }),
+      );
+    }
+    return out;
   });
-  const what = `${CORRECTION_TYPE_LABELS[input.type]} on ${input.day}${newTime ? ` at ${timeOfDay(newTime)}` : ''}`;
-  await audit(db, {
-    actorId: actor.userId,
-    ipAddress: actor.ipAddress,
-    userAgent: actor.userAgent,
-    action: status === 'approved' ? 'attendance.correction_made' : 'attendance.correction_requested',
-    targetType: 'employee',
-    targetId: String(e.id),
-    summary: status === 'approved' ? `Corrected the attendance of ${e.name}: ${what}` : `Asked for an attendance correction: ${what}`,
-    details: { after: { correction: row.id, type: input.type, day: input.day, time: input.time || null }, reason: CORRECTION_REASONS[input.reasonCode] + (input.note ? `: ${input.note}` : '') },
+  for (const [i, row] of rows.entries()) {
+    const { input, newTime } = checked[i]!;
+    const what = `${CORRECTION_TYPE_LABELS[input.type]} on ${input.day}${newTime ? ` at ${timeOfDay(newTime)}` : ''}`;
+    await audit(db, {
+      actorId: actor.userId,
+      ipAddress: actor.ipAddress,
+      userAgent: actor.userAgent,
+      action: status === 'approved' ? 'attendance.correction_made' : 'attendance.correction_requested',
+      targetType: 'employee',
+      targetId: String(e.id),
+      summary: status === 'approved' ? `Corrected the attendance of ${e.name}: ${what}` : `Asked for an attendance correction: ${what}`,
+      details: { after: { correction: row.id, type: input.type, day: input.day, time: input.time || null }, reason: CORRECTION_REASONS[input.reasonCode] + (input.note ? `: ${input.note}` : '') },
+    });
+  }
+  return rows.map(toView);
+}
+
+const create = async (db: PrismaClient, actor: Actor, e: Employee, input: CorrectionInput, now: Date, status: 'requested' | 'approved') =>
+  (await createMany(db, actor, e, [input], now, status))[0]!;
+
+async function ownEmployee(db: PrismaClient, actor: Actor): Promise<Employee> {
+  const own = await db.employee.findUnique({ where: { userId: actor.userId }, select: { id: true } });
+  const e = own ? await employeeById(db, own.id) : null;
+  if (!e) throw new RuleError(409, 'not_on_register', 'You are not on the staff register.');
+  return e;
+}
+
+/** Reasons that stand for the whole day when no time is given. */
+const DAY_MARK_REASONS: Partial<Record<CorrectionInput['reasonCode'], CorrectionInput['type']>> = { off_site: 'off_site', half_day_agreed: 'half_day' };
+
+/**
+ * My attendance → "Ask for a correction" (canvas dialog): the correct
+ * clock-in moves that day's first check-in, or adds one when there is none;
+ * the correct clock-out does the same with the last check-out. With no time,
+ * "Working off-site" and "Half day agreed" mark the day. All or nothing.
+ */
+export async function requestDayCorrection(db: PrismaClient, actor: Actor, input: DayCorrectionInput, now: Date): Promise<CorrectionView[]> {
+  const e = await ownEmployee(db, actor);
+  const scans = await db.attendanceScan.findMany({
+    where: { employeeId: e.id, result: 'accepted', at: { gte: startOfDay(input.day), lt: startOfDay(nextDay(input.day)) }, corrections: { none: { type: 'void_scan', status: 'approved' } } },
+    orderBy: { at: 'asc' },
+    select: { id: true, kind: true },
   });
-  return toView(row);
+  const base = { day: input.day, reasonCode: input.reasonCode, note: input.note };
+  const inputs: CorrectionInput[] = [];
+  if (input.in) {
+    const first = scans.find((s) => s.kind === 'in');
+    inputs.push(first ? { ...base, type: 'change_time', scanId: first.id, time: input.in } : { ...base, type: 'add_in', scanId: null, time: input.in });
+  }
+  if (input.out) {
+    const last = [...scans].reverse().find((s) => s.kind === 'out');
+    inputs.push(last ? { ...base, type: 'change_time', scanId: last.id, time: input.out } : { ...base, type: 'add_out', scanId: null, time: input.out });
+  }
+  if (inputs.length === 0) {
+    const mark = DAY_MARK_REASONS[input.reasonCode];
+    if (!mark) throw invalid({ in: 'Give the correct clock-in or clock-out time.' });
+    inputs.push({ ...base, type: mark, scanId: null, time: '' });
+  }
+  return createMany(db, actor, e, inputs, now, 'requested');
 }
 
 /** My attendance → "Ask for a correction". */
 export async function requestCorrection(db: PrismaClient, actor: Actor, input: CorrectionInput, now: Date): Promise<CorrectionView> {
-  const own = await db.employee.findUnique({ where: { userId: actor.userId }, select: { id: true } });
-  const e = own ? await employeeById(db, own.id) : null;
-  if (!e) throw new RuleError(409, 'not_on_register', 'You are not on the staff register.');
-  return create(db, actor, e, input, now, 'requested');
+  return create(db, actor, await ownEmployee(db, actor), input, now, 'requested');
 }
 
 /** A supervisor or HR corrects someone's attendance directly. */

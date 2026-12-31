@@ -49,3 +49,11 @@ export const firstParam = (value: string | string[] | undefined): string => (Arr
 
 /** Today's date in Monrovia, YYYY-MM-DD. */
 export const todayInMonrovia = (now: Date = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE }).format(now);
+
+/** "Wednesday 30 December 2026" (canvas roll-call heading). */
+export const longDate = (day: string) =>
+  new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day.slice(0, 10)}T00:00:00Z`));
+
+/** "Mon 28 Dec" (canvas corrections table). */
+export const shortDay = (day: string) =>
+  new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${day.slice(0, 10)}T00:00:00Z`));

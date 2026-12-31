@@ -3,6 +3,7 @@ import {
   checkInInput,
   correctionInput,
   correctionListQuery,
+  dayCorrectionInput,
   directCorrectionInput,
   hashSecret,
   holidayInput,
@@ -42,6 +43,7 @@ import {
   rejectCorrection,
   removeHoliday,
   requestCorrection,
+  requestDayCorrection,
   requestPhoneMove,
   rollCall,
   screenPairingLink,
@@ -106,6 +108,10 @@ export function attendanceRoutes(deps: AppDeps): Router {
   });
   router.post('/attendance/me/corrections', requirePermission('clock_in_out'), async (req, res) => {
     res.status(201).json({ correction: await requestCorrection(deps.db, actorOf(req), parseBody(correctionInput, req.body), deps.now()) });
+  });
+  // The canvas dialog: a day with the correct clock-in and/or clock-out (one or two corrections, all or none).
+  router.post('/attendance/me/corrections/day', requirePermission('clock_in_out'), async (req, res) => {
+    res.status(201).json({ corrections: await requestDayCorrection(deps.db, actorOf(req), parseBody(dayCorrectionInput, req.body), deps.now()) });
   });
   router.post('/attendance/me/phone-request', requirePermission('clock_in_out'), async (req, res) => {
     res.json(await requestPhoneMove(deps.db, actorOf(req), deviceHash(req, res)));

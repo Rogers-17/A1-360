@@ -1,10 +1,11 @@
 import QRCode from 'qrcode';
 import type { PrismaClient } from '../../generated/prisma/client';
+import { isLate, isWorkingDay } from '../../attendance/days';
 import { addDays, dayOf, nextDay, startOfDay } from '../../attendance/time';
 import { checkInUrl, doorToken, hashSecret, newPrintedToken, newSecret, windowEndsAt, windowOf } from '../../attendance/tokens';
 import { audit } from '../../audit';
 import { conflict, invalid, notFound, RuleError, type Actor } from '../errors';
-import { attendancePolicy, METHOD_LABELS, type AttendancePolicy } from './common';
+import { attendancePolicy, holidaysBetween, METHOD_LABELS, type AttendancePolicy } from './common';
 
 /**
  * Check-in codes (canvas CheckInCodes and CheckInScreen): door screens that
@@ -33,7 +34,11 @@ export type ScreenView = {
   paired: boolean;
   online: boolean;
   lastSeenAt: string | null;
+  /** Minutes since a paired, switched-on screen was last seen, when it is offline. */
+  offlineMinutes: number | null;
   pairingPending: boolean;
+  /** The last accepted scan through this screen (canvas "Last scan"), filled in on the overview. */
+  lastScan: { at: string; name: string } | null;
 };
 
 const screenView = (s: { id: number; name: string; place: string; rotationSeconds: number; isActive: boolean; cookieHash: string | null; lastSeenAt: Date | null; pairingHash: string | null; pairingExpiresAt: Date | null }, now: Date): ScreenView => ({
@@ -45,7 +50,10 @@ const screenView = (s: { id: number; name: string; place: string; rotationSecond
   paired: !!s.cookieHash,
   online: !!s.cookieHash && s.isActive && !!s.lastSeenAt && now.getTime() - s.lastSeenAt.getTime() < ONLINE_MS,
   lastSeenAt: s.lastSeenAt?.toISOString() ?? null,
+  offlineMinutes:
+    s.cookieHash && s.isActive && s.lastSeenAt && now.getTime() - s.lastSeenAt.getTime() >= ONLINE_MS ? Math.round((now.getTime() - s.lastSeenAt.getTime()) / 60_000) : null,
   pairingPending: !!s.pairingHash && !!s.pairingExpiresAt && s.pairingExpiresAt > now,
+  lastScan: null,
 });
 
 export async function createScreen(db: PrismaClient, actor: Actor, input: { name: string; place: string; rotationSeconds: number }, now: Date): Promise<ScreenView> {
@@ -115,7 +123,10 @@ export type DoorCode = {
   serverTime: string;
   rotationSeconds: number;
   screen: { name: string; place: string };
-  recent: { firstName: string; at: string; kind: 'in' | 'out' }[];
+  /** The last check-ins here today (canvas CheckInScreen "Last check-ins here"). */
+  recent: { name: string; department: string | null; at: string; kind: 'in' | 'out'; late: boolean }[];
+  /** Accepted scans at this screen today. */
+  todayCount: number;
   rule: { judged: boolean; start: string | null; lateFrom: string | null; draft: boolean };
 };
 
@@ -127,16 +138,30 @@ export async function currentDoorCode(db: PrismaClient, cookie: string | undefin
     await db.doorScreen.update({ where: { id: s.id }, data: { lastSeenAt: now } });
   }
   const window = windowOf(now, s.rotationSeconds);
-  const [svg, policy, recent] = await Promise.all([
+  const today = dayOf(now);
+  const here = { doorScreenId: s.id, result: 'accepted' as const, at: { gte: startOfDay(today) } };
+  const [svg, policy, holidays, recent, todayCount] = await Promise.all([
     qrSvg(checkInUrl(appUrl, doorToken(secret, s.id, window))),
     attendancePolicy(db),
+    holidaysBetween(db, today, today),
     db.attendanceScan.findMany({
-      where: { doorScreenId: s.id, result: 'accepted', at: { gte: startOfDay(dayOf(now)) } },
+      where: here,
       orderBy: { at: 'desc' },
-      take: 5,
-      select: { at: true, kind: true, employee: { select: { user: { select: { name: true } } } } },
+      take: 6,
+      select: { at: true, kind: true, employeeId: true, employee: { select: { department: { select: { name: true } }, user: { select: { name: true } } } } },
     }),
+    db.attendanceScan.count({ where: here }),
   ]);
+  // Late = the person's first check-in today, after the late line, on a working day (as check-in judges it).
+  const firstIns = recent.length
+    ? await db.attendanceScan.groupBy({
+        by: ['employeeId'],
+        where: { employeeId: { in: [...new Set(recent.map((r) => r.employeeId))] }, result: 'accepted', kind: 'in', at: { gte: startOfDay(today) } },
+        _min: { at: true },
+      })
+    : [];
+  const firstIn = new Map(firstIns.map((f) => [f.employeeId, f._min.at?.getTime()]));
+  const working = isWorkingDay(today, { restDays: policy.restDays, holidays });
   const l = policy.lateness;
   const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
   return {
@@ -145,8 +170,12 @@ export async function currentDoorCode(db: PrismaClient, cookie: string | undefin
     serverTime: now.toISOString(),
     rotationSeconds: s.rotationSeconds,
     screen: { name: s.name, place: s.place },
-    // First names only: the screen faces the corridor.
-    recent: recent.map((r) => ({ firstName: r.employee.user.name.trim().split(/\s+/)[0] ?? '', at: r.at.toISOString(), kind: r.kind ?? 'in' })),
+    recent: recent.map((r) => {
+      const kind = r.kind ?? 'in';
+      const late = kind === 'in' && working && firstIn.get(r.employeeId) === r.at.getTime() && isLate(r.at, l);
+      return { name: r.employee.user.name, department: r.employee.department?.name ?? null, at: r.at.toISOString(), kind, late };
+    }),
+    todayCount,
     rule: l.judged ? { judged: true, start: hhmm(l.startMinutes), lateFrom: l.lateFrom, draft: policy.latenessDraft } : { judged: false, start: null, lateFrom: null, draft: false },
   };
 }
@@ -263,6 +292,8 @@ export type ScanLogRow = {
   result: 'accepted' | 'refused';
   kind: 'in' | 'out' | null;
   method: string | null;
+  /** The method's key, for the log's filter chips. */
+  methodKey: 'door_screen' | 'printed_code' | null;
   where: string | null;
   refusedReason: string | null;
   /** The last four characters of the phone's hash, to tell phones apart without identifying them. */
@@ -270,7 +301,17 @@ export type ScanLogRow = {
 };
 
 export type CodesOverview = {
-  kpis: { doorScans: number; printedScans: number; late: number; refused: number; screensOnline: number; screens: number; phoneRequests: number };
+  kpis: {
+    doorScans: number;
+    printedScans: number;
+    /** People checked in today, by how their first check-in was made. */
+    checkedIn: { total: number; door: number; printed: number };
+    late: number;
+    refused: number;
+    screensOnline: number;
+    screens: number;
+    phoneRequests: number;
+  };
   screens: ScreenView[];
   printedCodes: PrintedCodeView[];
   phoneRequests: { id: number; name: string; staffId: string | null; createdAt: string }[];
@@ -312,17 +353,29 @@ export async function codesOverview(db: PrismaClient, now: Date): Promise<CodesO
     }),
     attendancePolicy(db),
   ]);
-  const screenViews = screens.map((s) => screenView(s, now));
+  // The last scan through each screen, any day.
+  const lastScans = screens.length
+    ? await db.attendanceScan.findMany({
+        where: { doorScreenId: { in: screens.map((s) => s.id) }, result: 'accepted' },
+        orderBy: { at: 'desc' },
+        distinct: ['doorScreenId'],
+        select: { doorScreenId: true, at: true, employee: { select: { user: { select: { name: true } } } } },
+      })
+    : [];
+  const lastBy = new Map(lastScans.map((x) => [x.doorScreenId, { at: x.at.toISOString(), name: x.employee.user.name }]));
+  const screenViews = screens.map((s) => ({ ...screenView(s, now), lastScan: lastBy.get(s.id) ?? null }));
   const accepted = scans.filter((s) => s.result === 'accepted');
   // Late today: first check-ins after the late line, from the log (a quick tile; the roll-call has the corrected figure).
-  const firstIn = new Map<string, Date>();
-  for (const s of [...accepted].reverse()) if (s.kind === 'in' && !firstIn.has(s.employee.staffId)) firstIn.set(s.employee.staffId, s.at);
+  const firstIn = new Map<string, { at: Date; method: string | null }>();
+  for (const s of [...accepted].reverse()) if (s.kind === 'in' && !firstIn.has(s.employee.staffId)) firstIn.set(s.employee.staffId, { at: s.at, method: s.method });
   const l = policy.lateness;
-  const late = l.judged ? [...firstIn.values()].filter((at) => at.getUTCHours() * 60 + at.getUTCMinutes() > l.startMinutes + l.graceMinutes).length : 0;
+  const late = l.judged ? [...firstIn.values()].filter(({ at }) => at.getUTCHours() * 60 + at.getUTCMinutes() > l.startMinutes + l.graceMinutes).length : 0;
+  const firsts = [...firstIn.values()];
   return {
     kpis: {
       doorScans: accepted.filter((s) => s.method === 'door_screen').length,
       printedScans: accepted.filter((s) => s.method === 'printed_code').length,
+      checkedIn: { total: firsts.length, door: firsts.filter((f) => f.method === 'door_screen').length, printed: firsts.filter((f) => f.method === 'printed_code').length },
       late,
       refused: scans.length - accepted.length,
       screensOnline: screenViews.filter((s) => s.online).length,
@@ -350,6 +403,7 @@ export async function codesOverview(db: PrismaClient, now: Date): Promise<CodesO
       result: s.result,
       kind: s.kind,
       method: s.method ? METHOD_LABELS[s.method] : null,
+      methodKey: s.method === 'door_screen' || s.method === 'printed_code' ? s.method : null,
       where: s.doorScreen?.name ?? (s.printedCode ? `${s.printedCode.place} (printed v${s.printedCode.version})` : null),
       refusedReason: s.refusedReason,
       device: s.deviceHash ? s.deviceHash.slice(-4) : null,

@@ -26,6 +26,10 @@ const PATHS = {
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16.5 16.5L21 21',
   more: 'M12 6h.01M12 12h.01M12 18h.01',
   doc: 'M6 3h9l4 4v14H6z',
+  scan: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 12h8',
+  check: 'M5 12l4 4 10-10',
+  phone: 'M9 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 18h2',
+  me: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c1.5-4 4.5-6 8-6s6.5 2 8 6',
 } as const;
 
 /** Icons drawn with a heavier stroke in the canvas (the ⋮ dots). */

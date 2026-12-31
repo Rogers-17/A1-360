@@ -43,6 +43,25 @@ export const correctionInput = z
   });
 export type CorrectionInput = z.infer<typeof correctionInput>;
 
+/**
+ * My attendance → "Ask for a correction" (canvas MyAttendance): a day, the
+ * correct clock-in and/or clock-out, a reason and details. The service turns
+ * it into one or two corrections.
+ */
+export const dayCorrectionInput = z
+  .object({
+    day: day(),
+    in: z.union([time, z.literal('')]).default(''),
+    out: z.union([time, z.literal('')]).default(''),
+    reasonCode: z.enum(Object.keys(CORRECTION_REASONS) as [CorrectionReason, ...CorrectionReason[]], 'Choose a reason.'),
+    note: z.string().trim().max(500, 'At most 500 characters.').default(''),
+  })
+  .superRefine((v, ctx) => {
+    if (v.in && v.out && v.out <= v.in) ctx.addIssue({ code: 'custom', path: ['out'], message: 'The clock-out must be after the clock-in.' });
+    if (v.reasonCode === 'other' && v.note.length < 3) ctx.addIssue({ code: 'custom', path: ['note'], message: 'Tell HR what happened.' });
+  });
+export type DayCorrectionInput = z.infer<typeof dayCorrectionInput>;
+
 /** A direct correction by someone who holds correct_attendance names the person. */
 export const directCorrectionInput = z.object({ employeeId: z.coerce.number().int().positive('Choose the person.') }).and(correctionInput);
 

@@ -8,12 +8,13 @@ import { execSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { doorToken, hashSecret, windowOf, correctionInput, MONTH_CSV_HEADER, REGISTER_CSV_HEADER } from '../src/attendance';
+import { doorToken, hashSecret, windowOf, correctionInput, dayCorrectionInput, MONTH_CSV_HEADER, REGISTER_CSV_HEADER } from '../src/attendance';
 import { createPrisma, poolConfigFromUrl, type PrismaClient } from '../src/db';
 import {
   approveCorrection,
   checkIn,
   CheckInRefused,
+  currentDoorCode,
   decidePhoneRequest,
   employeeAttendance,
   makeCorrection,
@@ -22,6 +23,7 @@ import {
   permissionMapOf,
   planAbsenceEmails,
   requestCorrection,
+  requestDayCorrection,
   requestPhoneMove,
   registerCsv,
   rollCall,
@@ -137,6 +139,24 @@ describe.skipIf(!url)('attendance in the database', () => {
     expect(again).toMatchObject({ kind: 'out', repeated: true, scanId: first.scanId });
   });
 
+  it('shows the door screen its last check-ins with department and on time or late', async () => {
+    const dept = await db.department.create({ data: { name: 'Technical' } });
+    const early = await person('[Technician 1]', ['technician'], { departmentId: dept.id });
+    const lateOne = await person('[Technician 2]', ['technician']);
+    const screen = await pairedScreen();
+    await scanAs(early.id, code(screen.id, at(MON, '07:58')), at(MON, '07:58'));
+    await scanAs(lateOne.id, code(screen.id, at(MON, '08:31')), at(MON, '08:31'));
+    await scanAs(early.id, code(screen.id, at(MON, '17:00')), at(MON, '17:00'));
+
+    const door = await currentDoorCode(db, `cookie-Head office-${seq}`, SECRET, 'https://360.example.test', at(MON, '17:01'));
+    expect(door.todayCount).toBe(3);
+    expect(door.recent.map((r) => [r.name, r.department, r.kind, r.late])).toEqual([
+      ['[Technician 1]', 'Technical', 'out', false],
+      ['[Technician 2]', null, 'in', true],
+      ['[Technician 1]', 'Technical', 'in', false],
+    ]);
+  });
+
   it('accepts the current and previous door code only, and keeps every refused attempt', async () => {
     const w = await person('[Technician 2]', ['technician']);
     const screen = await pairedScreen();
@@ -240,6 +260,32 @@ describe.skipIf(!url)('attendance in the database', () => {
     expect(record.canCorrect).toBe(true);
     expect(record.days.find((d) => d.day === MON)).toMatchObject({ status: 'absent', firstIn: null, corrections: 2 });
     expect(await db.auditEntry.count({ where: { action: { startsWith: 'attendance.correction_' } } })).toBe(3);
+  });
+
+  it('turns the "Ask for a correction" dialog into moved or added scans, all or none', async () => {
+    const w = await person('[Technician 1]', ['technician']);
+    const screen = await pairedScreen();
+    await scanAs(w.id, code(screen.id, at(MON, '08:40')), at(MON, '08:40'));
+    const now = at('2026-12-16', '09:00');
+    const ask = (body: object) => requestDayCorrection(db, { userId: w.id }, dayCorrectionInput.parse(body), now);
+
+    // A check-in exists, so the clock-in moves it; there is no check-out, so one is added.
+    const made = await ask({ day: MON, in: '07:55', out: '17:05', reasonCode: 'screen_down' });
+    expect(made.map((c) => [c.type, c.status, c.scan?.kind ?? null])).toEqual([
+      ['change_time', 'requested', 'in'],
+      ['add_out', 'requested', null],
+    ]);
+
+    // No time: only the day-wide reasons are accepted.
+    const offSite = await ask({ day: '2026-12-15', reasonCode: 'off_site' });
+    expect(offSite.map((c) => c.type)).toEqual(['off_site']);
+    await expect(ask({ day: '2026-12-15', reasonCode: 'forgot_in' })).rejects.toMatchObject({ status: 400 });
+
+    // A bad second half (a clock-out later than now) writes nothing, not even the good clock-in.
+    const before = await db.attendanceCorrection.count();
+    await expect(ask({ day: '2026-12-16', in: '08:00', out: '10:00', reasonCode: 'forgot_in' })).rejects.toMatchObject({ status: 400 });
+    expect(await db.attendanceCorrection.count()).toBe(before);
+    expect(() => dayCorrectionInput.parse({ day: MON, in: '17:00', out: '08:00', reasonCode: 'forgot_out' })).toThrow();
   });
 
   it('lists who is in, late and absent, leaving out people who had left', async () => {

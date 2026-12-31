@@ -2,14 +2,23 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { DoorCode } from '@a1/core/services';
-import { TIME_ZONE } from '@/lib/format';
+import { hhmm12 } from '@/lib/attendance-labels';
+import { initials, TIME_ZONE } from '@/lib/format';
 
 type State = { kind: 'starting' } | { kind: 'showing'; code: DoorCode } | { kind: 'offline' } | { kind: 'not_paired'; message: string };
 
-const R = 30;
-const CIRCUMFERENCE = 2 * Math.PI * R;
-const timeFmt = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: TIME_ZONE });
-const secondsFmt = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: TIME_ZONE });
+/** The countdown ring around the code (canvas: r 47 in a 100 × 100 box). */
+const CIRCUMFERENCE = 2 * Math.PI * 47;
+const partsFmt = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true, timeZone: TIME_ZONE });
+const dateFmt = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: TIME_ZONE });
+const time12Fmt = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: TIME_ZONE });
+
+/** The big clock: "8:27", ":06", "AM". */
+function clockParts(ms: number) {
+  const parts = partsFmt.formatToParts(ms);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return { hm: `${get('hour')}:${get('minute')}`, ss: get('second'), ampm: get('dayPeriod').toUpperCase() };
+}
 
 export function DoorScreen({ pairToken }: { pairToken: string | null }) {
   const [state, setState] = useState<State>({ kind: 'starting' });
@@ -17,6 +26,9 @@ export function DoorScreen({ pairToken }: { pairToken: string | null }) {
   const [serverNow, setServerNow] = useState(() => Date.now());
   // The difference between the server's clock and the tablet's.
   const offset = useRef(0);
+  // The last code shown, kept on screen (dimmed) while the connection is down.
+  const [last, setLast] = useState<DoorCode | null>(null);
+  const [offlineSince, setOfflineSince] = useState<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -39,11 +51,14 @@ export function DoorScreen({ pairToken }: { pairToken: string | null }) {
         offset.current = Date.parse(code.serverTime) - Date.now();
         setServerNow(Date.parse(code.serverTime));
         setState({ kind: 'showing', code });
+        setLast(code);
+        setOfflineSince(null);
         // Fetch the next code just after this one changes.
         schedule(Date.parse(code.expiresAt) - (Date.now() + offset.current) + 300);
       } catch {
         if (stopped) return;
         setState({ kind: 'offline' });
+        setOfflineSince((since) => since ?? Date.now() + offset.current);
         schedule(5000);
       }
     };
@@ -73,74 +88,114 @@ export function DoorScreen({ pairToken }: { pairToken: string | null }) {
     };
   }, [pairToken]);
 
-  if (state.kind === 'not_paired' || state.kind === 'starting') {
+  if (state.kind === 'not_paired' || state.kind === 'starting' || (state.kind === 'offline' && !last)) {
     return (
-      <main className="door-msg">
-        <h1 className="t-h2">{state.kind === 'starting' ? 'Starting…' : 'This screen is not set up'}</h1>
+      <main className="door-msg" role={state.kind === 'offline' ? 'alert' : undefined}>
+        <h1 className="t-h2">{state.kind === 'starting' ? 'Starting…' : state.kind === 'offline' ? 'Codes paused: no connection' : 'This screen is not set up'}</h1>
         {state.kind === 'not_paired' && <p className="max-w-[520px] text-navy-200">{state.message}</p>}
+        {state.kind === 'offline' && <p className="max-w-[520px] text-navy-200">Use the printed code by the door for now. This screen tries again every few seconds.</p>}
       </main>
     );
   }
 
-  if (state.kind === 'offline') {
-    return (
-      <main className="door-msg" role="alert">
-        <h1 className="t-h2">Codes paused: no connection</h1>
-        <p className="max-w-[520px] text-navy-200">Use the printed code by the door for now. This screen tries again every few seconds.</p>
-        <p className="text-navy-200" suppressHydrationWarning>
-          {secondsFmt.format(serverNow)}
-        </p>
-      </main>
-    );
-  }
-
-  const c = state.code;
-  const left = Math.max(0, Date.parse(c.expiresAt) - serverNow);
+  const offline = state.kind === 'offline';
+  const c = state.kind === 'showing' ? state.code : last!;
+  const left = offline ? 0 : Math.max(0, Date.parse(c.expiresAt) - serverNow);
   const fraction = Math.min(1, left / (c.rotationSeconds * 1000));
+  const clockNow = clockParts(serverNow);
+
   return (
     <main className="door">
-      <div className="qr" aria-label="Check-in code. Scan it with your phone’s camera." role="img">
-        {/* The QR is drawn on our own server from our own check-in link. */}
-        <div className="w-full" dangerouslySetInnerHTML={{ __html: c.svg }} />
-      </div>
-      <div className="side">
-        <div>
-          <p className="text-navy-200">{c.screen.place}</p>
-          <p className="clock">{timeFmt.format(serverNow)}</p>
-          {c.rule.judged && (
-            <p className="rule">
-              Work starts {c.rule.start} · late after {c.rule.lateFrom}
-              {c.rule.draft ? ' (draft)' : ''}
+      <header className="door-head">
+        {/* eslint-disable-next-line @next/next/no-img-element -- the small static logo; no image optimisation needed */}
+        <img src="/a1-logo-white.png" alt="" width={40} height={40} className="door-logo" />
+        <span className="flex min-w-0 flex-col">
+          <span className="door-title">A-1 Technical Engineering Solutions · {c.screen.place}</span>
+          <span className="door-sub">Check-in screen · A1 360</span>
+        </span>
+        <span className={`badge ${offline ? 'b-warning' : 'b-success'}`}>{offline ? 'Offline' : 'Online'}</span>
+      </header>
+
+      <div className="door-body">
+        <section className="door-qrcard" aria-labelledby="scan-t">
+          <div className="flex flex-col gap-1.5 text-center">
+            <h1 id="scan-t" className="door-h1">
+              Scan to check in or out
+            </h1>
+            <p className="m-0 text-base text-ink-2">
+              Open A1 360 on your phone, tap <strong>Check in</strong>, then point the camera here.
             </p>
-          )}
-        </div>
-        <div className="flex items-center gap-4">
-          <svg className="ring" viewBox="0 0 72 72" aria-hidden="true">
-            <circle className="track" cx="36" cy="36" r={R} />
-            <circle className="left" cx="36" cy="36" r={R} strokeDasharray={CIRCUMFERENCE} strokeDashoffset={CIRCUMFERENCE * (1 - fraction)} />
-          </svg>
-          <p className="text-lg">
-            Scan with your phone’s camera to check in or out.
-            <span className="block text-navy-200">The code changes in {Math.ceil(left / 1000)} s.</span>
-          </p>
-        </div>
-        <div>
-          <h2 className="t-h3 text-white">Last check-ins</h2>
-          {c.recent.length === 0 ? (
-            <p className="mt-2 text-navy-200">Nobody yet today.</p>
+          </div>
+          <div className={`door-qrwrap${offline ? ' is-paused' : ''}`}>
+            <svg className="ring" viewBox="0 0 100 100" aria-hidden="true">
+              <circle className="track" cx="50" cy="50" r="47" />
+              <circle className="left" cx="50" cy="50" r="47" strokeDasharray={CIRCUMFERENCE} strokeDashoffset={CIRCUMFERENCE * (1 - fraction)} />
+            </svg>
+            {/* The QR is drawn on our own server from our own check-in link. */}
+            <div className="door-qr" role="img" aria-label={`Check-in code, changes every ${c.rotationSeconds} seconds`} dangerouslySetInnerHTML={{ __html: c.svg }} />
+          </div>
+          {offline ? (
+            <div className="door-offline" role="alert">
+              <strong>No connection{offlineSince ? ` since ${time12Fmt.format(offlineSince)}` : ''}.</strong> This code can’t change, so it will stop working. Use the printed code by the door for now. The screen tries again every few seconds.
+            </div>
           ) : (
-            <ul className="recent mt-2">
-              {c.recent.map((r) => (
-                <li key={`${r.at}-${r.firstName}`}>
-                  <span>{r.firstName}</span>
-                  <span className="text-navy-200">
-                    {r.kind === 'out' ? 'out' : 'in'} {timeFmt.format(new Date(r.at))}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <span className="door-tick">
+              New code in <strong>{Math.ceil(left / 1000)}</strong> s
+            </span>
           )}
-        </div>
+          <p className="t-sm muted m-0 text-center">
+            A photo of this screen stops working within {c.rotationSeconds} seconds. Each phone can check in only for the person signed in on it.
+          </p>
+        </section>
+
+        <aside className="door-side">
+          <div className="door-clock">
+            <span className="door-sub" suppressHydrationWarning>
+              {dateFmt.format(serverNow)}
+            </span>
+            <span className="t" suppressHydrationWarning>
+              {clockNow.hm}
+              <span className="ss">:{clockNow.ss}</span> <span className="ap">{clockNow.ampm}</span>
+            </span>
+            {c.rule.judged && c.rule.start && c.rule.lateFrom && (
+              <span className="door-sub">
+                Work starts {hhmm12(c.rule.start)} · late after {hhmm12(c.rule.lateFrom)}
+                {c.rule.draft ? ' (draft rule)' : ''}
+              </span>
+            )}
+          </div>
+          <section className="card door-recent" aria-labelledby="rec-t">
+            <div className="card-head">
+              <h2 id="rec-t" className="t-h3">
+                Last check-ins here
+              </h2>
+              <span className="t-sm muted">{c.todayCount} today at this screen</span>
+            </div>
+            {c.recent.length === 0 ? (
+              <p className="t-sm muted px-5 py-4">Nobody yet today.</p>
+            ) : (
+              <ul>
+                {c.recent.map((r) => (
+                  <li key={`${r.at}-${r.name}`}>
+                    <span className="avatar" aria-hidden="true">
+                      {initials(r.name)}
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <strong className="truncate text-[15px]">{r.name}</strong>
+                      {r.department && <span className="t-xs muted">{r.department}</span>}
+                    </span>
+                    <span className="text-[15px] font-semibold">{time12Fmt.format(new Date(r.at))}</span>
+                    {r.kind === 'out' ? (
+                      <span className="badge b-brand">Checked out</span>
+                    ) : (
+                      <span className={`badge ${r.late ? 'b-warning' : 'b-success'}`}>{r.late ? 'Late' : 'On time'}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </aside>
       </div>
     </main>
   );
