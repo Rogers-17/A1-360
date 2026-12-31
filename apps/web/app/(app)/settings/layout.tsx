@@ -1,8 +1,7 @@
-import { SettingsNav } from '@/components/settings/SettingsNav';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
 import { getMe } from '@/lib/server-api';
 
-/** Settings frame from the canvas: title, section tabs, then the section. */
+/** Settings frame: title, then the section. The sidebar lists the sections, so there is no second menu here. */
 export default async function SettingsLayout({ children }: LayoutProps<'/settings'>) {
   const user = await getMe();
   const links = user.navigation.find((m) => m.key === 'settings')?.links ?? [];
@@ -16,10 +15,7 @@ export default async function SettingsLayout({ children }: LayoutProps<'/setting
           How A1 360 is set up for A-1. Every change is recorded in the audit log.
         </p>
       </div>
-      <div className="set">
-        <SettingsNav links={links} />
-        <div className="flex min-w-0 flex-col gap-4">{children}</div>
-      </div>
+      <div className="flex min-w-0 flex-col gap-4">{children}</div>
     </div>
   );
 }
