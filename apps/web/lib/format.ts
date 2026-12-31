@@ -51,8 +51,13 @@ export const firstParam = (value: string | string[] | undefined): string => (Arr
 export const todayInMonrovia = (now: Date = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE }).format(now);
 
 /** "Wednesday 30 December 2026" (canvas roll-call heading). */
-export const longDate = (day: string) =>
-  new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day.slice(0, 10)}T00:00:00Z`));
+const longDateFmt = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+/** Built from its parts: some ICU versions put a comma after the weekday. */
+export const longDate = (day: string) => {
+  const parts = longDateFmt.formatToParts(new Date(`${day.slice(0, 10)}T00:00:00Z`));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${part('weekday')} ${part('day')} ${part('month')} ${part('year')}`;
+};
 
 /** "Mon 28 Dec" (canvas corrections table). */
 export const shortDay = (day: string) =>
