@@ -27,6 +27,8 @@ export const REFUSAL_LABELS: Record<string, string> = {
   device_tied: 'Another phone',
   device_shared: 'Phone used by someone else',
   too_soon: 'Scanned twice',
+  card_old: 'Replaced staff card',
+  card_inactive: 'Staff card of someone who left',
 };
 
 /** "08:05" in Monrovia. */

@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DoorCode } from '@a1/core/services';
 import { hhmm12 } from '@/lib/attendance-labels';
 import { initials, TIME_ZONE } from '@/lib/format';
+import { CardReader } from './CardReader';
 
 type State = { kind: 'starting' } | { kind: 'showing'; code: DoorCode } | { kind: 'offline' } | { kind: 'not_paired'; message: string };
 
@@ -30,6 +31,9 @@ export function DoorScreen({ pairToken }: { pairToken: string | null }) {
   const [last, setLast] = useState<DoorCode | null>(null);
   const [offlineSince, setOfflineSince] = useState<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Fetch now (after a staff card scan, so "Last check-ins here" updates at once).
+  const loadNow = useRef<(() => Promise<void>) | null>(null);
+  const refresh = useCallback(() => void loadNow.current?.(), []);
 
   useEffect(() => {
     let stopped = false;
@@ -62,6 +66,7 @@ export function DoorScreen({ pairToken }: { pairToken: string | null }) {
         schedule(5000);
       }
     };
+    loadNow.current = load;
     const start = async () => {
       if (pairToken) {
         const res = await fetch('/api/v1/door/pair', {
@@ -83,6 +88,7 @@ export function DoorScreen({ pairToken }: { pairToken: string | null }) {
     const tick = setInterval(() => setServerNow(Date.now() + offset.current), 1000);
     return () => {
       stopped = true;
+      loadNow.current = null;
       clearInterval(tick);
       if (timer.current) clearTimeout(timer.current);
     };
@@ -116,37 +122,40 @@ export function DoorScreen({ pairToken }: { pairToken: string | null }) {
         <span className={`badge ${offline ? 'b-warning' : 'b-success'}`}>{offline ? 'Offline' : 'Online'}</span>
       </header>
 
-      <div className="door-body">
-        <section className="door-qrcard" aria-labelledby="scan-t">
-          <div className="flex flex-col gap-1.5 text-center">
-            <h1 id="scan-t" className="door-h1">
-              Scan to check in or out
-            </h1>
-            <p className="m-0 text-base text-ink-2">
-              Open A1 360 on your phone, tap <strong>Check in</strong>, then point the camera here.
-            </p>
-          </div>
-          <div className={`door-qrwrap${offline ? ' is-paused' : ''}`}>
-            <svg className="ring" viewBox="0 0 100 100" aria-hidden="true">
-              <circle className="track" cx="50" cy="50" r="47" />
-              <circle className="left" cx="50" cy="50" r="47" strokeDasharray={CIRCUMFERENCE} strokeDashoffset={CIRCUMFERENCE * (1 - fraction)} />
-            </svg>
-            {/* The QR is drawn on our own server from our own check-in link. */}
-            <div className="door-qr" role="img" aria-label={`Check-in code, changes every ${c.rotationSeconds} seconds`} dangerouslySetInnerHTML={{ __html: c.svg }} />
-          </div>
-          {offline ? (
-            <div className="door-offline" role="alert">
-              <strong>No connection{offlineSince ? ` since ${time12Fmt.format(offlineSince)}` : ''}.</strong> This code can’t change, so it will stop working. Use the printed code by the door for now. The screen tries again every few seconds.
+      <div className={`door-body${c.mode === 'both' ? ' is-both' : ''}`}>
+        {c.mode !== 'staff_cards' && (
+          <section className="door-qrcard" aria-labelledby="scan-t">
+            <div className="flex flex-col gap-1.5 text-center">
+              <h1 id="scan-t" className="door-h1">
+                Scan to check in or out
+              </h1>
+              <p className="m-0 text-base text-ink-2">
+                Open A1 360 on your phone, tap <strong>Check in</strong>, then point the camera here.
+              </p>
             </div>
-          ) : (
-            <span className="door-tick">
-              New code in <strong>{Math.ceil(left / 1000)}</strong> s
-            </span>
-          )}
-          <p className="t-sm muted m-0 text-center">
-            A photo of this screen stops working within {c.rotationSeconds} seconds. Each phone can check in only for the person signed in on it.
-          </p>
-        </section>
+            <div className={`door-qrwrap${offline ? ' is-paused' : ''}`}>
+              <svg className="ring" viewBox="0 0 100 100" aria-hidden="true">
+                <circle className="track" cx="50" cy="50" r="47" />
+                <circle className="left" cx="50" cy="50" r="47" strokeDasharray={CIRCUMFERENCE} strokeDashoffset={CIRCUMFERENCE * (1 - fraction)} />
+              </svg>
+              {/* The QR is drawn on our own server from our own check-in link. */}
+              <div className="door-qr" role="img" aria-label={`Check-in code, changes every ${c.rotationSeconds} seconds`} dangerouslySetInnerHTML={{ __html: c.svg }} />
+            </div>
+            {offline ? (
+              <div className="door-offline" role="alert">
+                <strong>No connection{offlineSince ? ` since ${time12Fmt.format(offlineSince)}` : ''}.</strong> This code can’t change, so it will stop working. Use the printed code by the door for now. The screen tries again every few seconds.
+              </div>
+            ) : (
+              <span className="door-tick">
+                New code in <strong>{Math.ceil(left / 1000)}</strong> s
+              </span>
+            )}
+            <p className="t-sm muted m-0 text-center">
+              A photo of this screen stops working within {c.rotationSeconds} seconds. Each phone can check in only for the person signed in on it.
+            </p>
+          </section>
+        )}
+        {c.mode !== 'door_code' && <CardReader camera={c.camera} onScanned={refresh} />}
 
         <aside className="door-side">
           <div className="door-clock">

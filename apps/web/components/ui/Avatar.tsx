@@ -10,6 +10,8 @@ type Props = {
   photoUpdatedAt?: string | null;
   /** With no photo: a male or female figure (Rogers, 31 Dec 2026). Without a recorded gender: the initials. */
   gender?: 'male' | 'female' | null;
+  /** A photo already in hand (the door tablet gets it with the scan, as it has no session). */
+  src?: string | null;
   className?: string;
 };
 
@@ -21,15 +23,15 @@ const FIGURE = {
 } as const;
 
 /** A person's photo; otherwise a gender figure; otherwise their initials (also when the photo fails to load). */
-export function Avatar({ userId, name, photoUpdatedAt, gender, className = '' }: Props) {
+export function Avatar({ userId, name, photoUpdatedAt, gender, src, className = '' }: Props) {
   const [failed, setFailed] = useState(false);
-  const showPhoto = Boolean(photoUpdatedAt) && !failed;
+  const showPhoto = Boolean(src || photoUpdatedAt) && !failed;
   return (
     <span className={`avatar ${className}`} aria-hidden="true">
       {showPhoto ? (
         // A plain <img>: the photo comes from our own API with the session cookie.
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={`/api/v1/people/${userId}/photo?v=${encodeURIComponent(photoUpdatedAt!)}`} alt="" onError={() => setFailed(true)} />
+        <img src={src || `/api/v1/people/${userId}/photo?v=${encodeURIComponent(photoUpdatedAt!)}`} alt="" onError={() => setFailed(true)} />
       ) : gender ? (
         <svg className="figure" viewBox="0 0 24 24">
           <path d={FIGURE[gender]} />

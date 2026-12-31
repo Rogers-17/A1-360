@@ -542,12 +542,29 @@
   .door-recent ul { list-style: none; margin: 0; padding: 4px 0; }
   .door-recent li { display: flex; align-items: center; gap: 12px; padding: 10px 20px; border-top: 1px solid var(--color-line); }
   .door-recent li:first-child { border-top: 0; }
+  /* Staff card reader (P3d Stage 5): alone, or beside the door code ("Both"). */
+  .door-body.is-both { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .door-body.is-both .door-side { grid-column: 1 / -1; flex-direction: row; }
+  .door-body.is-both .door-side > * { flex: 1 1 0; min-width: 0; }
+  .door-cards .vf { width: min(480px, 100%); height: 340px; }
+  .card-result { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+  .card-result .cr-photo { width: 200px; height: 200px; font-size: 56px; box-shadow: 0 0 0 4px #fff, 0 0 0 6px var(--color-line); }
+  .cr-name { font-size: 32px; line-height: 38px; }
+  .cr-status { font-size: 28px; line-height: 34px; padding: 10px 20px; border-radius: 12px; margin-top: 6px; }
+  .cr-status.is-ok { background: var(--color-success-bg); color: var(--color-success); }
+  .cr-status.is-late { background: var(--color-warning-bg); color: var(--color-warning); }
+  .cr-status.is-out { background: var(--color-navy-100); color: var(--color-navy-900); }
+  .cr-status.is-bad { background: var(--color-danger-bg); color: var(--color-danger); }
   .door-msg { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 32px; text-align: center; background: var(--color-navy-900); color: #fff; }
   .sheet { background: #fff; max-width: 720px; margin: 0 auto; padding: 40px; display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; }
   .sheet .qr svg { width: 420px; max-width: 100%; height: auto; }
 
   @media (max-width: 1023px) {
-    .door-body { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+    .door-body, .door-body.is-both { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+    .door-body.is-both .door-side { flex-direction: column; }
+    .card-result .cr-photo { width: 140px; height: 140px; font-size: 40px; }
+    .cr-name { font-size: 24px; line-height: 30px; }
+    .cr-status { font-size: 20px; line-height: 26px; }
     .door-head { padding: 12px 16px; flex-wrap: wrap; }
   }
   @media (max-width: 767px) {

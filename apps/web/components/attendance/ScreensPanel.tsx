@@ -13,13 +13,23 @@ import { formatDateTime } from '@/lib/format';
 
 const ROTATIONS = [15, 20, 30, 60];
 
-type Draft = { name: string; place: string; rotationSeconds: number; isActive: boolean };
+type Mode = ScreenView['mode'];
+type Camera = ScreenView['camera'];
+const MODES: { value: Mode; label: string }[] = [
+  { value: 'door_code', label: 'Door code' },
+  { value: 'staff_cards', label: 'Staff cards' },
+  { value: 'both', label: 'Both' },
+];
+const MODE_LABEL: Record<Mode, string> = { door_code: 'Door code', staff_cards: 'Staff cards', both: 'Door code and staff cards' };
+
+type Draft = { name: string; place: string; rotationSeconds: number; mode: Mode; camera: Camera; isActive: boolean };
+const EMPTY: Draft = { name: '', place: '', rotationSeconds: 20, mode: 'door_code', camera: 'front', isActive: true };
 
 /** Door screens (tablets by the door): add, change, pair with a one-time link, unpair. */
 export function ScreensPanel({ screens }: { screens: ScreenView[] }) {
   const router = useRouter();
   const [editing, setEditing] = useState<number | 'new' | null>(null);
-  const [draft, setDraft] = useState<Draft>({ name: '', place: '', rotationSeconds: 20, isActive: true });
+  const [draft, setDraft] = useState<Draft>(EMPTY);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState<{ screen: string; link: string; expiresAt: string } | null>(null);
@@ -30,14 +40,14 @@ export function ScreensPanel({ screens }: { screens: ScreenView[] }) {
   const open = (s: ScreenView | null) => {
     setFields({});
     setEditing(s ? s.id : 'new');
-    setDraft(s ? { name: s.name, place: s.place, rotationSeconds: s.rotationSeconds, isActive: s.isActive } : { name: '', place: '', rotationSeconds: 20, isActive: true });
+    setDraft(s ? { name: s.name, place: s.place, rotationSeconds: s.rotationSeconds, mode: s.mode, camera: s.camera, isActive: s.isActive } : EMPTY);
   };
 
   const save = async () => {
     setBusy(true);
     const result =
       editing === 'new'
-        ? await postJson('/api/v1/attendance/screens', { name: draft.name, place: draft.place, rotationSeconds: draft.rotationSeconds })
+        ? await postJson('/api/v1/attendance/screens', { name: draft.name, place: draft.place, rotationSeconds: draft.rotationSeconds, mode: draft.mode, camera: draft.camera })
         : await patchJson(`/api/v1/attendance/screens/${editing}`, draft);
     setBusy(false);
     if (!result.ok) return setFields(Object.keys(result.fields).length ? result.fields : { name: result.message });
@@ -89,6 +99,27 @@ export function ScreensPanel({ screens }: { screens: ScreenView[] }) {
           </select>
         )}
       </Field>
+      <Field name="screen-mode" label="Shows" error={fields.mode}>
+        {(a11y) => (
+          <select className="select" value={draft.mode} onChange={(e) => setDraft({ ...draft, mode: e.target.value as Mode })} {...a11y}>
+            {MODES.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        )}
+      </Field>
+      {draft.mode !== 'door_code' && (
+        <Field name="screen-camera" label="Card camera" error={fields.camera}>
+          {(a11y) => (
+            <select className="select" value={draft.camera} onChange={(e) => setDraft({ ...draft, camera: e.target.value as Camera })} {...a11y}>
+              <option value="front">Front (faces the person)</option>
+              <option value="back">Back</option>
+            </select>
+          )}
+        </Field>
+      )}
       {editing !== 'new' && (
         <label className="check-row self-center pb-2">
           <input type="checkbox" className="check" checked={draft.isActive} onChange={(e) => setDraft({ ...draft, isActive: e.target.checked })} />
@@ -167,7 +198,9 @@ export function ScreensPanel({ screens }: { screens: ScreenView[] }) {
                     <th scope="row">
                       {s.name}
                       <div className="t-xs muted font-normal">
-                        {s.place} · new code every {s.rotationSeconds} s
+                        {s.place} · {MODE_LABEL[s.mode]}
+                        {s.mode !== 'staff_cards' && <> · new code every {s.rotationSeconds} s</>}
+                        {s.mode !== 'door_code' && <> · {s.camera} camera</>}
                       </div>
                     </th>
                     <td>
