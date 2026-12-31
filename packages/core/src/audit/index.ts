@@ -40,6 +40,29 @@ export const AUDIT_ACTIONS = [
   'profile.photo_changed',
   'profile.photo_removed',
   'access.refused',
+  // P3 employee record
+  'employee.contract_updated',
+  'employee.pay_updated',
+  'employee.document_added',
+  'employee.document_removed',
+  // P3 attendance (scans are their own record and are not copied here)
+  'attendance.correction_requested',
+  'attendance.correction_made',
+  'attendance.correction_approved',
+  'attendance.correction_rejected',
+  'attendance.screen_created',
+  'attendance.screen_updated',
+  'attendance.screen_pairing_link',
+  'attendance.screen_paired',
+  'attendance.screen_unpaired',
+  'attendance.code_created',
+  'attendance.code_stopped',
+  'attendance.phone_move_requested',
+  'attendance.phone_moved',
+  'attendance.phone_declined',
+  'attendance.holiday_added',
+  'attendance.holiday_removed',
+  'attendance.absence_emails_sent',
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
