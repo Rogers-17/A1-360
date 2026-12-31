@@ -90,9 +90,16 @@ export async function removeOwnPhoto(db: PrismaClient, actor: Actor, uploadsDir:
   });
 }
 
-/** The file to send for someone's photo, or null when they have none. */
-export async function photoFile(db: PrismaClient, userId: string, uploadsDir: string): Promise<{ file: string; updatedAt: Date } | null> {
+/**
+ * Someone's photo, or null when they have none: its key (the path inside the
+ * uploads folder, safe by pattern) and its full path.
+ */
+export async function photoFile(
+  db: PrismaClient,
+  userId: string,
+  uploadsDir: string,
+): Promise<{ key: string; file: string; updatedAt: Date } | null> {
   const p = await db.personalProfile.findUnique({ where: { userId }, select: { photoKey: true, photoUpdatedAt: true } });
   if (!p?.photoKey || !p.photoUpdatedAt || !KEY_PATTERN.test(p.photoKey)) return null;
-  return { file: fileFor(uploadsDir, p.photoKey), updatedAt: p.photoUpdatedAt };
+  return { key: p.photoKey, file: fileFor(uploadsDir, p.photoKey), updatedAt: p.photoUpdatedAt };
 }

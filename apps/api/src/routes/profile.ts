@@ -67,7 +67,9 @@ export function profileRoutes(deps: AppDeps): Router {
   router.get('/people/:userId/photo', session, async (req, res) => {
     const found = await photoFile(deps.db, userIdParam(req, 'userId'), uploadsDir);
     if (!found) throw notFound('No photo.');
-    res.sendFile(found.file, { headers: { 'Cache-Control': 'private, max-age=300' }, dotfiles: 'deny' }, (error) => {
+    // Sent relative to the uploads folder: only the key's own path is checked
+    // for dot-segments, so an uploads folder like `.uploads` works.
+    res.sendFile(found.key, { root: uploadsDir, headers: { 'Cache-Control': 'private, max-age=300' }, dotfiles: 'deny' }, (error) => {
       if (error && !res.headersSent) res.status(404).json(notFound('No photo.').toBody());
     });
   });
