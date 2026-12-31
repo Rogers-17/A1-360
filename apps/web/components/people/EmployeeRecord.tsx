@@ -189,6 +189,7 @@ export function EmployeeRecord({ employee: e, options, canOpenAccount, canResetP
       {e.canManage && options && (
         <form
           className="card"
+          id="edit-record"
           aria-label="Edit staff record"
           noValidate
           onSubmit={(event) => {

@@ -1,41 +1,53 @@
 import Link from 'next/link';
+import type { DayStatus } from '@a1/core/attendance';
 import { can, scopesFor } from '@a1/core/auth';
-import type { DepartmentView, EmployeeRow } from '@a1/core/services';
+import type { DepartmentView, EmployeeFacets, EmployeeRow, RollCall } from '@a1/core/services';
+import { EmployeeDirectory, type DirectoryQuery, type DirectorySort } from '@/components/people/EmployeeDirectory';
 import { LoadError } from '@/components/settings/LoadError';
-import { EmptyState } from '@/components/ui/EmptyState';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
 import { Icon } from '@/components/ui/Icon';
 import { PageHead } from '@/components/ui/PageHead';
-import { Pager } from '@/components/ui/Pager';
-import { firstParam, formatDate, initials, queryString } from '@/lib/format';
+import { clock12, STATUS } from '@/lib/attendance-labels';
+import { firstParam, queryString } from '@/lib/format';
 import { apiGet, getMe } from '@/lib/server-api';
 
-export const metadata = { title: 'Employees — HR' };
+export const metadata = { title: 'Employees — Human Resources' };
 
-type Page = { rows: EmployeeRow[]; total: number; page: number; pageSize: number };
+type ListPage = { rows: EmployeeRow[]; total: number; page: number; pageSize: number; facets: EmployeeFacets };
+type Sp = Record<string, string | string[] | undefined>;
 
+const SORTS: DirectorySort[] = ['name', '-name', 'department', '-department'];
+
+/** Human Resources (canvas HR.dc.html): the Employees tab, and today's Attendance tab. Leave, Payroll and Recruitment come with P11. */
 export default async function EmployeesPage({ searchParams }: PageProps<'/hr/employees'>) {
   const user = await getMe();
   if (!can(user.permissions, 'view_employees')) return <ForbiddenView bare />;
   const sp = await searchParams;
-  const q = firstParam(sp.q).slice(0, 100);
-  const departmentId = /^\d{1,9}$/.test(firstParam(sp.departmentId)) ? firstParam(sp.departmentId) : '';
-  const inactive = firstParam(sp.inactive) === '1' ? '1' : '';
-  const page = Math.max(1, Number.parseInt(firstParam(sp.page), 10) || 1);
+  const canAttendance = can(user.permissions, 'view_attendance_records');
+  const tab = canAttendance && firstParam(sp.tab) === 'attendance' ? 'attendance' : 'employees';
+
+  const query: DirectoryQuery = {
+    q: firstParam(sp.q).trim().slice(0, 100),
+    departmentId: /^\d{1,9}$/.test(firstParam(sp.departmentId)) ? firstParam(sp.departmentId) : '',
+    status: firstParam(sp.status) === 'left' ? 'left' : 'active',
+    sort: SORTS.includes(firstParam(sp.sort) as DirectorySort) ? (firstParam(sp.sort) as DirectorySort) : 'name',
+  };
+  // The tab count and header need the totals on the Attendance tab too: page 1 carries them.
+  const listQuery = tab === 'employees' ? query : { q: '', departmentId: '', status: 'active', sort: 'name' };
+  const teamOnly = !scopesFor(user.permissions, 'view_employees').includes('all');
   const [list, departments] = await Promise.all([
-    apiGet<Page>(`/api/v1/employees${queryString({ q, departmentId, inactive, page })}`),
-    apiGet<{ departments: DepartmentView[] }>('/api/v1/departments'),
+    apiGet<ListPage>(`/api/v1/employees${queryString({ ...listQuery, pageSize: tab === 'employees' ? 25 : 1 })}`),
+    teamOnly ? null : apiGet<{ departments: DepartmentView[] }>('/api/v1/departments'),
   ]);
   if (!list.ok) return <LoadError status={list.status} body={list.body} />;
-  const { rows, total, pageSize } = list.data;
-  const teamOnly = !scopesFor(user.permissions, 'view_employees').includes('all');
-  const canOnboard = can(user.permissions, 'manage_employees');
-  const filtered = Boolean(q || departmentId || inactive);
-  const staffedDepartments = departments.ok ? departments.data.departments.filter((d) => d.headcount > 0).length : 0;
+  const { facets, ...first } = list.data;
+  const active = facets.totals.active;
+  const staffed = departments?.ok ? departments.data.departments.filter((d) => d.headcount > 0).length : null;
   const subtitle =
-    !filtered && !teamOnly && departments.ok
-      ? `${total} ${total === 1 ? 'employee' : 'employees'} in ${staffedDepartments} ${staffedDepartments === 1 ? 'department' : 'departments'}`
+    staffed !== null
+      ? `${active} ${active === 1 ? 'employee' : 'employees'} in ${staffed} ${staffed === 1 ? 'department' : 'departments'}`
       : undefined;
+  const canOnboard = can(user.permissions, 'manage_employees');
 
   return (
     <>
@@ -51,110 +63,137 @@ export default async function EmployeesPage({ searchParams }: PageProps<'/hr/emp
           )
         }
       />
-    <section className="card" aria-labelledby="emp-title">
-      <div className="card-head">
-        <div className="flex flex-col gap-0.5">
-          <h2 id="emp-title" className="t-h3">
-            {teamOnly ? 'My team' : 'Employees'}
-          </h2>
-          {teamOnly && <span className="text-[13px] text-ink-3">People who report to you.</span>}
+      {canAttendance && (
+        <nav className="tabs" aria-label="Human Resources">
+          <Link className="tab" href="/hr/employees" aria-current={tab === 'employees' ? 'page' : undefined}>
+            Employees <span className="count">{active}</span>
+          </Link>
+          <Link className="tab" href="/hr/employees?tab=attendance" aria-current={tab === 'attendance' ? 'page' : undefined}>
+            Attendance
+          </Link>
+        </nav>
+      )}
+      {tab === 'employees' ? (
+        <EmployeeDirectory first={first} facets={facets} query={query} canManage={canOnboard} teamOnly={teamOnly} />
+      ) : (
+        <AttendanceTab sp={sp} />
+      )}
+    </>
+  );
+}
+
+const FILTERS = [
+  { key: '', label: 'All' },
+  { key: 'late', label: 'Late' },
+  { key: 'absent', label: 'Absent' },
+  { key: 'leave', label: 'On leave' },
+] as const;
+
+const NONE: Record<(typeof FILTERS)[number]['key'], string> = {
+  '': 'Nobody is on the register today.',
+  late: 'Nobody is late.',
+  absent: 'Nobody is absent.',
+  leave: 'Nobody is on leave.',
+};
+
+const TONE = { '': '', ok: 'b-success', warn: 'b-warning', bad: 'b-danger', info: 'b-info' } as const;
+
+/** The roll-call status badge; "Present" reads "On time" here, as in the canvas. */
+function statusBadge(status: DayStatus) {
+  const s = STATUS[status];
+  return <span className={`badge ${TONE[s.tone]}`}>{status === 'present' ? 'On time' : s.label}</span>;
+}
+
+const longDate = (day: string) =>
+  new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
+
+/** Canvas HR → Attendance: today's figures and who checked in, from the corrected roll-call. */
+async function AttendanceTab({ sp }: { sp: Sp }) {
+  const filter = FILTERS.find((f) => f.key === firstParam(sp.status))?.key ?? '';
+  const result = await apiGet<RollCall>(`/api/v1/attendance/today${queryString({ status: filter })}`);
+  if (!result.ok) return <LoadError status={result.status} body={result.body} />;
+  const { counts: c, rows, rules, date } = result.data;
+  const expected = c.total - c.out;
+  const l = rules.lateness;
+
+  return (
+    <>
+      <div className="grid-kpi">
+        <div className="card kpi">
+          <span className="t-label">Present today</span>
+          <span className="t-num">{c.in}</span>
+          {c.late > 0 && <span className="t-xs font-semibold text-warning">{c.late} of them late</span>}
+        </div>
+        <div className="card kpi">
+          <span className="t-label">On leave</span>
+          <span className="t-num">{c.leave}</span>
+          {c.leave > 0 && <span className="t-xs muted">All approved</span>}
+        </div>
+        <div className="card kpi">
+          <span className="t-label">Absent</span>
+          <span className="t-num">{c.absent}</span>
+          {c.absent > 0 && <span className="t-xs font-semibold text-danger">No leave request</span>}
+        </div>
+        <div className="card kpi">
+          <span className="t-label">Expected</span>
+          <span className="t-num">{expected}</span>
+          <span className="t-xs muted">{longDate(date)}</span>
         </div>
       </div>
-      <form className="toolbar" method="get" role="search" aria-label="Find employees">
-        <label className="field grow">
-          Search
-          <input className="input" type="search" name="q" defaultValue={q} placeholder="Name, staff ID, job or department" maxLength={100} />
-        </label>
-        {departments.ok && departments.data.departments.length > 0 && (
-          <label className="field">
-            Department
-            <select className="select" name="departmentId" defaultValue={departmentId}>
-              <option value="">All</option>
-              {departments.data.departments.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                  {d.isActive ? '' : ' (closed)'}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <label className="check-row self-center pb-2">
-          <input type="checkbox" className="check" name="inactive" value="1" defaultChecked={inactive === '1'} />
-          <span>Include people who left</span>
-        </label>
-        <button type="submit" className="btn btn-outline">
-          Search
-        </button>
-      </form>
-      {rows.length === 0 ? (
-        <EmptyState title={filtered ? 'Nobody matches.' : teamOnly ? 'Nobody reports to you yet.' : 'The register is empty.'}>
-          {filtered && <Link href="/hr/employees">Clear the filters</Link>}
-        </EmptyState>
-      ) : (
-        <>
-          <div className="table-wide overflow-x-auto">
+      <section className="card" aria-label="Check-ins today">
+        <div className="toolbar">
+          <div className="seg" role="group" aria-label="Show">
+            {FILTERS.map((f) => (
+              <Link
+                key={f.key}
+                href={`/hr/employees${queryString({ tab: 'attendance', status: f.key })}`}
+                aria-current={filter === f.key ? 'page' : undefined}
+                scroll={false}
+              >
+                {f.label}
+              </Link>
+            ))}
+          </div>
+          <span className="t-xs muted ml-auto">
+            {l.judged ? `Late rule is set by HR in Settings (after ${l.lateFrom}${rules.latenessDraft ? ', draft' : ''}).` : 'No late rule is set yet: HR sets it in Settings.'}
+          </span>
+        </div>
+        {rows.length === 0 ? (
+          <div className="empty">
+            <h2 className="t-h3">{NONE[filter]}</h2>
+          </div>
+        ) : (
+          <div className="tscroll">
             <table className="dt" style={{ minWidth: 760 }}>
               <thead>
                 <tr>
                   <th scope="col">Name</th>
-                  <th scope="col">Staff ID</th>
                   <th scope="col">Department</th>
-                  <th scope="col">Reports to</th>
-                  <th scope="col">Started</th>
-                  <th scope="col">
-                    <span className="sr-only">Open</span>
-                  </th>
+                  <th scope="col">Checked in</th>
+                  <th scope="col">How</th>
+                  <th scope="col">Status</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id} className={row.isActive ? undefined : 'is-retired'}>
-                    <td>
-                      <span className="person">
-                        <span className="avatar" aria-hidden="true">
-                          {initials(row.name)}
-                        </span>
-                        <span className="flex min-w-0 flex-col">
-                          <span className="person-name">{row.name}</span>
-                          <span className="person-sub">{row.jobTitle || row.email}</span>
-                        </span>
-                      </span>
-                    </td>
-                    <td className="mono">{row.staffId}</td>
-                    <td>{row.department?.name ?? '—'}</td>
-                    <td>{row.supervisor?.name ?? '—'}</td>
-                    <td>{row.isActive ? formatDate(row.startDate) : <span className="badge">Left</span>}</td>
-                    <td className="text-right">
-                      <Link href={`/hr/employees/${row.id}`} className="btn btn-ghost btn-sm" aria-label={`Open ${row.name}`}>
-                        Open
-                      </Link>
-                    </td>
+                {rows.map((r) => (
+                  <tr key={r.employeeId}>
+                    <th scope="row">{r.name}</th>
+                    <td>{r.department ?? '—'}</td>
+                    <td>{r.firstIn ? clock12(r.firstIn) : '—'}</td>
+                    <td>{r.method ?? '—'}</td>
+                    <td>{statusBadge(r.status)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <div className="rcards">
-            {rows.map((row) => (
-              <Link key={row.id} href={`/hr/employees/${row.id}`} className="rcard">
-                <span className="avatar" aria-hidden="true">
-                  {initials(row.name)}
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="person-name">{row.name}</span>
-                  <span className="person-sub">
-                    {[row.jobTitle, row.department?.name].filter(Boolean).join(' · ') || row.staffId}
-                  </span>
-                </span>
-                {!row.isActive && <span className="badge">Left</span>}
-              </Link>
-            ))}
-          </div>
-        </>
-      )}
-      <Pager basePath="/hr/employees" page={list.data.page} pageSize={pageSize} total={total} params={{ q, departmentId, inactive }} />
-    </section>
+        )}
+        <div className="pager">
+          <span>
+            {rows.length} shown · {expected} expected today
+          </span>
+        </div>
+      </section>
     </>
   );
 }
