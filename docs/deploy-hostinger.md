@@ -47,13 +47,20 @@ You need one each for `BETTER_AUTH_SECRET`, `CRON_SECRET` and `ATTENDANCE_QR_SEC
 
 ## 3. The app (`360.a1lib.com`), first time
 
-hPanel → **Websites → Add website → Node.js app** → **Upload your files** → choose the zip from step 0. Then:
+hPanel → **Websites → Add website → Node.js app** → **Upload your files** → choose the zip from step 0. On **Review build settings**:
 
-- **Node version:** 22 (or the highest LTS offered)
-- **Root directory:** the top of the zip (where `package.json` is)
-- **Build command (npm script):** `build` (builds the API and the web app)
-- **Start command (npm script):** `start:app`
-- **Environment variables:**
+- **Framework preset:** Other
+- **Node version:** 22.x · **Runtime:** Node.js
+- **Root directory:** `./` (the top of the zip, where `package.json` is)
+- **Build and output settings → Change:**
+  - **Build command:** `build` (it runs `npm run build`: the API and the web app)
+  - **Package manager:** npm
+  - **Output directory:** leave empty
+  - **Entry file:** `apps/api/dist/one-app.js`
+
+There is no start command: Hostinger starts the app by running the entry file with Node, which is what `npm run start:app` does locally.
+
+- **Environment variables:** add them on this screen if it offers them, or straight after the first deploy from the website's dashboard → **Environment variables**. Until they are set the app stops at start-up with a missing-settings message. Saving them redeploys the app, and they stay in place for later deploys.
 
 | Name | Value |
 |---|---|
