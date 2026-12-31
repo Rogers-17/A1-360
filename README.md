@@ -35,6 +35,14 @@ Phone browsers only open the camera on an https page, so the in-page scanner nee
 3. Run `npm run dev:https`. Next.js makes a self-signed certificate on first run.
 4. On the phone (same Wi-Fi), open `https://192.168.1.20:3360`, accept the certificate warning, sign in and open Check in. Windows may ask to allow Node through the firewall.
 
+With an https tunnel instead (for example open-tunnel or a Cloudflare Tunnel), there is no certificate warning. `DEV_ORIGIN` may be a wildcard such as `*.<gateway host>` when the tunnel name changes each run:
+
+1. Point the tunnel at `http://localhost:3360` (the web app only; it passes `/api` on to the API).
+2. In `.env`, set `APP_URL="https://<tunnel host>"` while you test.
+3. Run `$env:DEV_ORIGIN="<tunnel host>"; npm run dev` in PowerShell, then open `https://<tunnel host>` on the phone.
+
+The tunnel puts the dev server on the internet: run it only while testing, on a database with no real data, and stop it afterwards.
+
 Production is already on https, so none of this is needed there.
 
 ## Checks
