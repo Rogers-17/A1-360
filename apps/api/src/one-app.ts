@@ -19,10 +19,13 @@ import { boot } from './boot';
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const webDir = path.join(repoRoot, 'apps/web');
 
-void boot('app', async ({ port, db }) => {
+void boot('app', async ({ db, env }) => {
   await setUpDatabase(db);
-  // The web app's server code fetches the API over loopback (lib/server-api.ts): here that is this same process.
-  process.env.API_INTERNAL_URL = `http://127.0.0.1:${port}`;
+  // The web app's server code fetches the API (lib/server-api.ts). Hostinger
+  // runs the app behind LiteSpeed, which takes over listen(), so there is no
+  // local port to call: the pages reach the API at this app's own public
+  // address (APP_URL), unless API_INTERNAL_URL says otherwise.
+  process.env.API_INTERNAL_URL ||= env.APP_URL;
   const web = next({ dev: false, dir: webDir });
   await web.prepare();
   const handle = web.getRequestHandler();
