@@ -8,6 +8,7 @@ import { ScreensPanel } from '@/components/attendance/ScreensPanel';
 import { LoadError } from '@/components/settings/LoadError';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
+import { PageHead } from '@/components/ui/PageHead';
 import { REFUSAL_LABELS, clock, ruleLine } from '@/lib/attendance-labels';
 import { todayInMonrovia } from '@/lib/format';
 import { apiGet, getMe } from '@/lib/server-api';
@@ -30,6 +31,11 @@ export default async function CheckInCodesPage() {
 
   return (
     <>
+      {/* Canvas subtitle without its GPS clause: GPS check-in is deferred, so it is not claimed here. */}
+      <PageHead
+        title="Check-in codes and screens"
+        subtitle="How staff check in: the reception screen’s changing code, or a printed code when there is no screen."
+      />
       <Kpis
         label="Today"
         items={[

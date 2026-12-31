@@ -98,7 +98,7 @@ export function AccountForm({ options, mode, backHref }: Props) {
   return (
     <form
       className="card max-w-[720px]"
-      aria-label={mode === 'employee' ? 'Onboard an employee' : 'New user'}
+      aria-label={mode === 'employee' ? 'Add employee' : 'New user'}
       noValidate
       onSubmit={(e) => {
         e.preventDefault();

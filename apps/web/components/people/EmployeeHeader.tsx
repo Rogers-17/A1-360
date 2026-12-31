@@ -21,17 +21,17 @@ export function EmployeeHeader({ employee: e, tab, tabs, today }: { employee: Em
           <div className="person">
             <Avatar userId={e.userId} name={e.name} photoUpdatedAt={e.photoUpdatedAt} className="size-14 text-lg" />
             <span className="flex min-w-0 flex-col gap-1">
-              <h2 id="emp-name" className="t-h3">
+              <h1 id="emp-name" className="t-h1">
                 {e.name}
-              </h2>
+              </h1>
               <span className="text-[13px] text-ink-3">
                 {[e.jobTitle, e.department?.name, e.supervisor ? `reports to ${e.supervisor.name}` : null].filter(Boolean).join(' · ') || 'No job details yet'}
               </span>
               <span className="flex flex-wrap gap-1.5">
-                <span className="badge mono">{e.staffId}</span>
+                <span className="badge no-dot mono">{e.staffId}</span>
                 {e.isActive ? <span className="badge b-success">On the register</span> : <span className="badge">Left</span>}
                 {e.isActive && !e.accountActive && <span className="badge b-warning">Account closed</span>}
-                <span className={`badge ${contract.tone}`}>{contract.label}</span>
+                <span className={`badge no-dot ${contract.tone}`}>{contract.label}</span>
               </span>
             </span>
           </div>

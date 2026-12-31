@@ -9,6 +9,7 @@ import { LoadError } from '@/components/settings/LoadError';
 import { Avatar } from '@/components/ui/Avatar';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
+import { PageHead } from '@/components/ui/PageHead';
 import { clock, monthLabel, rulesSummary, shiftMonth } from '@/lib/attendance-labels';
 import { firstParam, formatDate, queryString, todayInMonrovia } from '@/lib/format';
 import { apiGet, getMe } from '@/lib/server-api';
@@ -49,6 +50,7 @@ export default async function AttendancePage({ searchParams }: PageProps<'/hr/at
 
   return (
     <>
+      <PageHead title="Attendance" subtitle="Today’s roll-call, the month at a glance, and clock corrections to decide" />
       {tabs.length > 1 && (
         <nav className="tabs" aria-label="Attendance views">
           {TABS.filter((t) => tabs.includes(t.key)).map((t) => (

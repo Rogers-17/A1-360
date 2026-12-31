@@ -4,6 +4,8 @@ import type { DepartmentView } from '@a1/core/services';
 import { LoadError } from '@/components/settings/LoadError';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
+import { Icon } from '@/components/ui/Icon';
+import { PageHead } from '@/components/ui/PageHead';
 import { apiGet, getMe } from '@/lib/server-api';
 
 export const metadata = { title: 'Departments — HR' };
@@ -16,18 +18,18 @@ export default async function DepartmentsPage() {
   const rows = result.data.departments;
 
   return (
-    <section className="card" aria-labelledby="dep-title">
-      <div className="card-head">
-        <div className="flex flex-col gap-0.5">
-          <h2 id="dep-title" className="t-h3">
-            Departments
-          </h2>
-          <span className="text-[13px] text-ink-3">One list, so a department is never spelled two ways. Closed departments stay on old records.</span>
-        </div>
-        <Link href="/hr/departments/new" className="btn btn-primary btn-sm">
-          New department
-        </Link>
-      </div>
+    <>
+      <PageHead
+        title="Departments"
+        subtitle="One list, so a department is never spelled two ways. Closed departments stay on old records."
+        actions={
+          <Link href="/hr/departments/new" className="btn btn-primary">
+            <Icon name="plus" />
+            New department
+          </Link>
+        }
+      />
+    <section className="card" aria-label="Departments">
       {rows.length === 0 ? (
         <EmptyState title="No departments yet.">
           <span>Add the departments A-1 uses, then choose one on each staff record.</span>
@@ -69,5 +71,6 @@ export default async function DepartmentsPage() {
         </div>
       )}
     </section>
+    </>
   );
 }

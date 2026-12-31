@@ -4,6 +4,8 @@ import type { DepartmentView, EmployeeRow } from '@a1/core/services';
 import { LoadError } from '@/components/settings/LoadError';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
+import { Icon } from '@/components/ui/Icon';
+import { PageHead } from '@/components/ui/PageHead';
 import { Pager } from '@/components/ui/Pager';
 import { firstParam, formatDate, initials, queryString } from '@/lib/format';
 import { apiGet, getMe } from '@/lib/server-api';
@@ -29,8 +31,26 @@ export default async function EmployeesPage({ searchParams }: PageProps<'/hr/emp
   const teamOnly = !scopesFor(user.permissions, 'view_employees').includes('all');
   const canOnboard = can(user.permissions, 'manage_employees');
   const filtered = Boolean(q || departmentId || inactive);
+  const staffedDepartments = departments.ok ? departments.data.departments.filter((d) => d.headcount > 0).length : 0;
+  const subtitle =
+    !filtered && !teamOnly && departments.ok
+      ? `${total} ${total === 1 ? 'employee' : 'employees'} in ${staffedDepartments} ${staffedDepartments === 1 ? 'department' : 'departments'}`
+      : undefined;
 
   return (
+    <>
+      <PageHead
+        title="Human Resources"
+        subtitle={subtitle}
+        actions={
+          canOnboard && (
+            <Link href="/hr/employees/new" className="btn btn-primary">
+              <Icon name="plus" />
+              Add employee
+            </Link>
+          )
+        }
+      />
     <section className="card" aria-labelledby="emp-title">
       <div className="card-head">
         <div className="flex flex-col gap-0.5">
@@ -39,11 +59,6 @@ export default async function EmployeesPage({ searchParams }: PageProps<'/hr/emp
           </h2>
           {teamOnly && <span className="text-[13px] text-ink-3">People who report to you.</span>}
         </div>
-        {canOnboard && (
-          <Link href="/hr/employees/new" className="btn btn-primary btn-sm">
-            Onboard employee
-          </Link>
-        )}
       </div>
       <form className="toolbar" method="get" role="search" aria-label="Find employees">
         <label className="field grow">
@@ -140,5 +155,6 @@ export default async function EmployeesPage({ searchParams }: PageProps<'/hr/emp
       )}
       <Pager basePath="/hr/employees" page={list.data.page} pageSize={pageSize} total={total} params={{ q, departmentId, inactive }} />
     </section>
+    </>
   );
 }
