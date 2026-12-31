@@ -7,7 +7,9 @@ import type { EmployeeDetail, PeopleOptions } from '@a1/core/services';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Toast } from '@/components/ui/Toast';
 import { patchJson, postJson, type FieldErrors } from '@/lib/client-api';
-import { formatDate, formatDateTime, initials } from '@/lib/format';
+import { formatDate, formatDateTime } from '@/lib/format';
+import { CONTRACT_LABELS, GENDER_LABELS, MARITAL_LABELS } from '@/lib/people-labels';
+import { ContractForm } from './ContractForm';
 import { EmployeeFieldset, employeePayload, type EmployeeValues } from './EmployeeFieldset';
 
 type Props = { employee: EmployeeDetail; options: PeopleOptions | null; canOpenAccount: boolean };
@@ -65,26 +67,11 @@ export function EmployeeRecord({ employee: e, options, canOpenAccount }: Props) 
 
   return (
     <>
-      <section className="card" aria-labelledby="emp-name">
+      <section className="card" aria-labelledby="job-title">
         <div className="card-head">
-          <div className="person">
-            <span className="avatar size-12 text-base" aria-hidden="true">
-              {initials(e.name)}
-            </span>
-            <span className="flex min-w-0 flex-col gap-1">
-              <h2 id="emp-name" className="t-h3">
-                {e.name}
-              </h2>
-              <span className="flex flex-wrap gap-1.5">
-                <span className="badge mono">{e.staffId}</span>
-                {e.isActive ? <span className="badge b-success">On the register</span> : <span className="badge">Left</span>}
-                {e.isActive && !e.accountActive && <span className="badge b-warning">Account closed</span>}
-              </span>
-            </span>
-          </div>
-          <Link href="/hr/employees" className="btn btn-ghost btn-sm">
-            All employees
-          </Link>
+          <h2 id="job-title" className="t-h3">
+            Job and contract
+          </h2>
         </div>
         <dl className="dl p-5">
           <dt>Job title</dt>
@@ -101,6 +88,23 @@ export function EmployeeRecord({ employee: e, options, canOpenAccount }: Props) 
           <dd>{e.phone ? <a href={`tel:${e.phone.replace(/\s+/g, '')}`}>{e.phone}</a> : '—'}</dd>
           <dt>Started</dt>
           <dd>{formatDate(e.startDate)}</dd>
+          <dt>Contract</dt>
+          <dd>
+            {CONTRACT_LABELS[e.contract.contractType] ?? e.contract.contractType}
+            {e.contract.contractEndsOn && ` · ends ${formatDate(e.contract.contractEndsOn)}`}
+          </dd>
+          {e.contract.probationEndsOn && (
+            <>
+              <dt>Probation ends</dt>
+              <dd>{formatDate(e.contract.probationEndsOn)}</dd>
+            </>
+          )}
+          <dt>Works at</dt>
+          <dd>{e.contract.workLocation || '—'}</dd>
+          <dt>Qualifications</dt>
+          <dd className="whitespace-pre-line">{e.contract.qualification || '—'}</dd>
+          <dt>Experience</dt>
+          <dd className="whitespace-pre-line">{e.contract.workExperience || '—'}</dd>
           {e.reports.length > 0 && (
             <>
               <dt>Their team</dt>
@@ -142,6 +146,37 @@ export function EmployeeRecord({ employee: e, options, canOpenAccount }: Props) 
           )}
         </dl>
       </section>
+
+      {e.personal && (
+        <section className="card" aria-labelledby="personal-title">
+          <div className="card-head">
+            <h2 id="personal-title" className="t-h3">
+              Personal details
+            </h2>
+            <span className="text-[13px] text-ink-3">Kept by {e.name} in My profile. Seen by HR only.</span>
+          </div>
+          <dl className="dl p-5">
+            <dt>Date of birth</dt>
+            <dd>{formatDate(e.personal.dateOfBirth)}</dd>
+            <dt>Gender</dt>
+            <dd>{e.personal.gender ? GENDER_LABELS[e.personal.gender] : '—'}</dd>
+            <dt>Marital status</dt>
+            <dd>{e.personal.maritalStatus ? MARITAL_LABELS[e.personal.maritalStatus] : '—'}</dd>
+            <dt>Father’s name</dt>
+            <dd>{e.personal.fatherName ?? '—'}</dd>
+            <dt>Mother’s name</dt>
+            <dd>{e.personal.motherName ?? '—'}</dd>
+            <dt>Personal phone</dt>
+            <dd>{e.personal.personalPhone ?? '—'}</dd>
+            <dt>Current address</dt>
+            <dd>{e.personal.address || '—'}</dd>
+            <dt>Permanent address</dt>
+            <dd>{e.personal.permanentAddress || '—'}</dd>
+          </dl>
+        </section>
+      )}
+
+      {e.canManage && <ContractForm key={JSON.stringify([e.contract, e.hrNotes])} employeeId={e.id} contract={e.contract} hrNotes={e.hrNotes ?? ''} />}
 
       {e.canManage && options && (
         <form

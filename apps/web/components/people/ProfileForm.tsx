@@ -6,6 +6,7 @@ import type { OwnProfile } from '@a1/core/services';
 import { Field, TextField } from '@/components/ui/Field';
 import { Toast } from '@/components/ui/Toast';
 import { patchJson, type FieldErrors } from '@/lib/client-api';
+import { GENDER_LABELS, MARITAL_LABELS } from '@/lib/people-labels';
 
 type Details = OwnProfile['details'];
 type Values = { [K in keyof Details]: K extends 'showBirthday' ? boolean : string };
@@ -19,6 +20,11 @@ const toValues = (d: Details): Values => ({
   emergencyName: d.emergencyName ?? '',
   emergencyRelationship: d.emergencyRelationship ?? '',
   emergencyPhone: d.emergencyPhone ?? '',
+  gender: d.gender ?? '',
+  maritalStatus: d.maritalStatus ?? '',
+  fatherName: d.fatherName ?? '',
+  motherName: d.motherName ?? '',
+  permanentAddress: d.permanentAddress,
   linkedinUrl: d.linkedinUrl ?? '',
   xUrl: d.xUrl ?? '',
   facebookUrl: d.facebookUrl ?? '',
@@ -40,7 +46,7 @@ export function ProfileForm({ details }: { details: Details }) {
   const save = async () => {
     setMessage('');
     setBusy(true);
-    const result = await patchJson<{ changed: string[] }>('/api/v1/profile', v);
+    const result = await patchJson<{ changed: string[] }>('/api/v1/profile', { ...v, gender: v.gender || null, maritalStatus: v.maritalStatus || null });
     setBusy(false);
     if (!result.ok) {
       setErrors(result.fields);
@@ -70,7 +76,9 @@ export function ProfileForm({ details }: { details: Details }) {
       <div className="sec">
         <div>
           <h2 className="t-h3">About you</h2>
-          <p className="hint mt-1">Your date of birth is private to you. “Show my birthday” lets colleagues see the day and month wherever A1 360 lists birthdays.</p>
+          <p className="hint mt-1">
+            Your personal details are seen by you and HR only. “Show my birthday” lets colleagues see the day and month wherever A1 360 lists birthdays.
+          </p>
         </div>
         <div className="fgrid">
           <TextField name="dateOfBirth" label="Date of birth" type="date" value={v.dateOfBirth} onChange={text('dateOfBirth')} error={errors.dateOfBirth} />
@@ -82,7 +90,41 @@ export function ProfileForm({ details }: { details: Details }) {
             {(a11y) => <textarea className="textarea" rows={2} maxLength={280} value={v.bio} onChange={(e) => text('bio')(e.target.value)} {...a11y} />}
           </Field>
           <TextField name="personalPhone" label="Personal phone" type="tel" inputMode="tel" value={v.personalPhone} onChange={text('personalPhone')} error={errors.personalPhone} maxLength={20} />
-          <TextField name="address" label="Home area or address" value={v.address} onChange={text('address')} error={errors.address} maxLength={200} />
+          <Field name="gender" label="Gender" error={errors.gender}>
+            {(a11y) => (
+              <select className="select" value={v.gender} onChange={(e) => text('gender')(e.target.value)} {...a11y}>
+                <option value="">Prefer not to say</option>
+                {Object.entries(GENDER_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <Field name="maritalStatus" label="Marital status" error={errors.maritalStatus}>
+            {(a11y) => (
+              <select className="select" value={v.maritalStatus} onChange={(e) => text('maritalStatus')(e.target.value)} {...a11y}>
+                <option value="">Prefer not to say</option>
+                {Object.entries(MARITAL_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <TextField name="fatherName" label="Father’s name" value={v.fatherName} onChange={text('fatherName')} error={errors.fatherName} maxLength={120} />
+          <TextField name="motherName" label="Mother’s name" value={v.motherName} onChange={text('motherName')} error={errors.motherName} maxLength={120} />
+          <TextField name="address" label="Current address" value={v.address} onChange={text('address')} error={errors.address} maxLength={200} />
+          <TextField
+            name="permanentAddress"
+            label="Permanent (home town) address"
+            value={v.permanentAddress}
+            onChange={text('permanentAddress')}
+            error={errors.permanentAddress}
+            maxLength={200}
+          />
         </div>
       </div>
       <div className="sec">

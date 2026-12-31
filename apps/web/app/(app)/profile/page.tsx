@@ -1,17 +1,20 @@
 import Link from 'next/link';
-import type { ActivityEntry, OwnProfile, SecurityInfo } from '@a1/core/services';
+import type { ActivityEntry, DocumentAccess, DocumentView, OwnProfile, SecurityInfo } from '@a1/core/services';
+import { DocumentsPanel } from '@/components/people/DocumentsPanel';
 import { PhotoUploader } from '@/components/people/PhotoUploader';
 import { ProfileForm } from '@/components/people/ProfileForm';
 import { LoadError } from '@/components/settings/LoadError';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Pager } from '@/components/ui/Pager';
 import { firstParam, formatDate, formatDateTime, roleLabel } from '@/lib/format';
+import { CONTRACT_LABELS } from '@/lib/people-labels';
 import { apiGet, getMe } from '@/lib/server-api';
 
 export const metadata = { title: 'My profile' };
 
 const TABS = [
   { key: 'details', label: 'Details' },
+  { key: 'documents', label: 'My documents' },
   { key: 'security', label: 'Sign-in and security' },
   { key: 'activity', label: 'My activity' },
 ] as const;
@@ -39,6 +42,7 @@ export default async function ProfilePage({ searchParams }: PageProps<'/profile'
         ))}
       </nav>
       {tab === 'details' && <Details userId={me.id} />}
+      {tab === 'documents' && <Documents />}
       {tab === 'security' && <Security />}
       {tab === 'activity' && <Activity page={Math.max(1, Number.parseInt(firstParam(sp.page), 10) || 1)} />}
     </div>
@@ -73,13 +77,67 @@ async function Details({ userId }: { userId: string }) {
             <dd>{p.employee.supervisor ?? '—'}</dd>
             <dt>Started</dt>
             <dd>{formatDate(p.employee.startDate)}</dd>
+            <dt>Contract</dt>
+            <dd>
+              {CONTRACT_LABELS[p.employee.contractType] ?? p.employee.contractType}
+              {p.employee.contractEndsOn && ` · ends ${formatDate(p.employee.contractEndsOn)}`}
+            </dd>
+            {p.employee.probationEndsOn && (
+              <>
+                <dt>Probation ends</dt>
+                <dd>{formatDate(p.employee.probationEndsOn)}</dd>
+              </>
+            )}
+            <dt>Works at</dt>
+            <dd>{p.employee.workLocation || '—'}</dd>
+            <dt>Qualifications</dt>
+            <dd className="whitespace-pre-line">{p.employee.qualification || '—'}</dd>
+            <dt>Experience</dt>
+            <dd className="whitespace-pre-line">{p.employee.workExperience || '—'}</dd>
           </dl>
         ) : (
           <p className="p-5 text-sm text-ink-3">You are not on the staff register.</p>
         )}
       </section>
+      {p.pay && (
+        <section className="card" aria-labelledby="pay-title">
+          <div className="card-head">
+            <h2 id="pay-title" className="t-h3">
+              Bank and tax
+            </h2>
+            <span className="text-[13px] text-ink-3">Kept by HR. Tell HR if these change.</span>
+          </div>
+          <dl className="dl p-5">
+            <dt>Bank</dt>
+            <dd>{[p.pay.bankName, p.pay.bankBranch].filter(Boolean).join(', ') || '—'}</dd>
+            <dt>Account</dt>
+            <dd>{p.pay.accountNumber ? `${p.pay.accountName ? `${p.pay.accountName} · ` : ''}${p.pay.accountNumber}` : '—'}</dd>
+            <dt>NASSCORP number</dt>
+            <dd>{p.pay.socialSecurityNo || '—'}</dd>
+            <dt>Tax ID (TIN)</dt>
+            <dd>{p.pay.taxId || '—'}</dd>
+          </dl>
+        </section>
+      )}
       <ProfileForm key={JSON.stringify(p.details)} details={p.details} />
     </>
+  );
+}
+
+async function Documents() {
+  const profile = await apiGet<{ profile: OwnProfile }>('/api/v1/profile');
+  if (!profile.ok) return <LoadError status={profile.status} body={profile.body} />;
+  const employee = profile.data.profile.employee;
+  if (!employee) return <EmptyState title="You are not on the staff register, so there are no documents to show." />;
+  const docs = await apiGet<{ documents: DocumentView[]; access: DocumentAccess }>(`/api/v1/employees/${employee.id}/documents`);
+  if (!docs.ok) return <LoadError status={docs.status} body={docs.body} />;
+  return (
+    <DocumentsPanel
+      employeeId={employee.id}
+      documents={docs.data.documents}
+      access={docs.data.access}
+      note="You can add your CV and ID. HR adds the rest. Seen by you, HR and your supervisor (contracts: you and HR only)."
+    />
   );
 }
 

@@ -6,13 +6,17 @@ export type PostResult<T> =
   | { ok: false; status: number; code: string; message: string; fields: FieldErrors; extra: Record<string, unknown> };
 
 /** Send JSON to our own /api (same origin, cookie included). */
-export async function sendJson<T>(method: 'POST' | 'PATCH' | 'DELETE', path: string, body: unknown): Promise<PostResult<T>> {
+export async function sendJson<T>(method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, body: unknown): Promise<PostResult<T>> {
   return send<T>(method, path, { 'content-type': 'application/json' }, JSON.stringify(body));
 }
 
 /** Upload a file as the raw request body (the API reads its type from the header). */
 export const putFile = <T>(path: string, file: Blob) =>
   send<T>('PUT', path, { 'content-type': file.type || 'application/octet-stream' }, file);
+
+/** Upload a file as the raw body of a POST; details go in the query string. */
+export const postFile = <T>(path: string, file: Blob) =>
+  send<T>('POST', path, { 'content-type': file.type || 'application/octet-stream' }, file);
 
 async function send<T>(method: 'POST' | 'PATCH' | 'DELETE' | 'PUT', path: string, headers: Record<string, string>, body: BodyInit): Promise<PostResult<T>> {
   let response: Response;
@@ -47,4 +51,5 @@ async function send<T>(method: 'POST' | 'PATCH' | 'DELETE' | 'PUT', path: string
 
 export const postJson = <T>(path: string, body: unknown) => sendJson<T>('POST', path, body);
 export const patchJson = <T>(path: string, body: unknown) => sendJson<T>('PATCH', path, body);
+export const putJson = <T>(path: string, body: unknown) => sendJson<T>('PUT', path, body);
 export const deleteJson = <T>(path: string) => sendJson<T>('DELETE', path, {});
