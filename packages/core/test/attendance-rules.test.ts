@@ -1,0 +1,187 @@
+/**
+ * Attendance rules that need no database: how a day reads, lateness to the
+ * minute, door and printed codes, the payroll CSV, and input checks.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  atTime,
+  checkDoorCode,
+  checkInUrl,
+  correctionInput,
+  csvCell,
+  csvLine,
+  daysOfMonth,
+  doorToken,
+  effectiveEvents,
+  isDay,
+  isLate,
+  MONTH_CSV_HEADER,
+  monthTotals,
+  parseCode,
+  printedCodeInput,
+  screenInput,
+  splitName,
+  summariseDays,
+  weekdayOf,
+  windowOf,
+  type CorrectionFact,
+  type DayContext,
+  type ScanFact,
+} from '../src/attendance';
+import { latenessPolicy } from '../src/settings/policy';
+
+const lateness = latenessPolicy('08:00', '15');
+const ctx = (over: Partial<DayContext> = {}): DayContext => ({
+  today: '2026-12-16',
+  restDays: [6],
+  holidays: new Map(),
+  lateness,
+  employedFrom: '2026-01-05',
+  employedUntil: null,
+  ...over,
+});
+const scan = (id: number, kind: 'in' | 'out', day: string, hhmm: string): ScanFact => ({ id, kind, at: atTime(day, hhmm) });
+const fix = (id: number, f: Omit<CorrectionFact, 'id' | 'decidedAt'> & { decidedAt?: Date }): CorrectionFact => ({ id, decidedAt: new Date(2026, 11, 20, 0, 0, id), ...f });
+
+describe('time helpers', () => {
+  it('reads Monday as 0 and Sunday as 6, and lists a month', () => {
+    expect(weekdayOf('2026-12-14')).toBe(0);
+    expect(weekdayOf('2026-12-20')).toBe(6);
+    expect(daysOfMonth('2026-02')).toHaveLength(28);
+    expect(daysOfMonth('2028-02')).toHaveLength(29);
+  });
+  it('accepts only real days', () => {
+    expect(isDay('2026-12-31')).toBe(true);
+    expect(isDay('2026-02-30')).toBe(false);
+    expect(isDay('31/12/2026')).toBe(false);
+  });
+});
+
+describe('lateness', () => {
+  it('is judged to the minute: 08:15 on time, 08:16 late', () => {
+    expect(isLate(atTime('2026-12-14', '08:15'), lateness)).toBe(false);
+    expect(isLate(new Date('2026-12-14T08:15:59Z'), lateness)).toBe(false);
+    expect(isLate(atTime('2026-12-14', '08:16'), lateness)).toBe(true);
+  });
+  it('is not judged when the policy is unreadable', () => {
+    const off = latenessPolicy('8 o’clock', '15');
+    expect(off.judged).toBe(false);
+    expect(isLate(atTime('2026-12-14', '11:00'), off)).toBe(false);
+  });
+});
+
+describe('a day, worked out from scans and corrections', () => {
+  it('keeps the day before when a later day is read (the Palm Nova rebuild bug)', () => {
+    const scans = [scan(1, 'in', '2026-12-14', '07:55'), scan(2, 'out', '2026-12-14', '17:00'), scan(3, 'in', '2026-12-15', '08:30')];
+    const [mon, tue] = summariseDays(['2026-12-14', '2026-12-15'], scans, [], ctx());
+    expect(mon).toMatchObject({ status: 'present', minutes: 545, noCheckOut: false });
+    expect(tue).toMatchObject({ status: 'late', noCheckOut: true });
+  });
+
+  it('reads absent, not in yet, rest day, holiday, upcoming and not employed', () => {
+    const days = ['2026-12-01', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-13', '2026-12-25'];
+    const out = summariseDays(days, [], [], ctx({ holidays: new Map([['2026-12-25', 'Christmas Day']]), employedFrom: '2026-12-02' }));
+    expect(out.map((d) => d.status)).toEqual(['not_employed', 'absent', 'not_in_yet', 'upcoming', 'rest', 'upcoming']);
+    const past = summariseDays(['2026-12-25'], [], [], ctx({ today: '2026-12-28', holidays: new Map([['2026-12-25', 'Christmas Day']]) }));
+    expect(past[0]).toMatchObject({ status: 'holiday', holidayName: 'Christmas Day' });
+  });
+
+  it('stops counting the days after someone leaves', () => {
+    const out = summariseDays(['2026-12-10', '2026-12-11'], [], [], ctx({ employedUntil: '2026-12-10' }));
+    expect(out.map((d) => d.status)).toEqual(['absent', 'not_employed']);
+  });
+
+  it('applies corrections on top of the scans without changing them', () => {
+    const scans = [scan(1, 'in', '2026-12-14', '09:10'), scan(2, 'in', '2026-12-14', '09:12')];
+    const corrections = [
+      fix(1, { type: 'change_time', day: '2026-12-14', scanId: 1, newTime: atTime('2026-12-14', '08:05') }),
+      fix(2, { type: 'void_scan', day: '2026-12-14', scanId: 2, newTime: null }),
+      fix(3, { type: 'add_out', day: '2026-12-14', scanId: null, newTime: atTime('2026-12-14', '17:05') }),
+    ];
+    const events = effectiveEvents(scans, corrections);
+    expect(events.map((e) => [e.kind, e.at.toISOString().slice(11, 16), e.corrected])).toEqual([
+      ['in', '08:05', true],
+      ['out', '17:05', true],
+    ]);
+    const [day] = summariseDays(['2026-12-14'], scans, corrections, ctx());
+    expect(day).toMatchObject({ status: 'present', minutes: 540, corrections: 3 });
+    expect(scans[0]!.at.toISOString().slice(11, 16)).toBe('09:10');
+  });
+
+  it('marks leave, and flags work done while on leave', () => {
+    const corrections = [fix(1, { type: 'leave_paid', day: '2026-12-14', scanId: null, newTime: null }), fix(2, { type: 'excused', day: '2026-12-15', scanId: null, newTime: null })];
+    const out = summariseDays(['2026-12-14', '2026-12-15'], [scan(1, 'in', '2026-12-14', '10:00')], corrections, ctx());
+    expect(out[0]).toMatchObject({ status: 'leave_paid', workedOnLeave: true });
+    expect(out[1]!.status).toBe('excused');
+    const t = monthTotals(out);
+    expect(t).toMatchObject({ present: 0, leavePaid: 1, workedOnLeave: 1, absent: 0 });
+  });
+
+  it('does not judge lateness on a rest day', () => {
+    const [sun] = summariseDays(['2026-12-13'], [scan(1, 'in', '2026-12-13', '11:00')], [], ctx({ restDays: [6] }));
+    expect(sun!.status).toBe('present');
+  });
+});
+
+describe('check-in codes', () => {
+  const secret = 'unit-test-secret-0123456789abcdef0123';
+  const now = new Date('2026-12-14T08:00:10Z');
+
+  it('accepts the current and previous window, and refuses older or forged ones', () => {
+    const w = windowOf(now, 20);
+    const parse = (code: string) => parseCode(code) as Extract<ReturnType<typeof parseCode>, { kind: 'door' }>;
+    expect(checkDoorCode(secret, parse(doorToken(secret, 3, w)), 20, now)).toBe('ok');
+    expect(checkDoorCode(secret, parse(doorToken(secret, 3, w - 1)), 20, now)).toBe('ok');
+    expect(checkDoorCode(secret, parse(doorToken(secret, 3, w - 2)), 20, now)).toBe('expired');
+    expect(checkDoorCode(secret, parse(doorToken('another-secret-0123456789abcdef0123', 3, w)), 20, now)).toBe('forged');
+    const other = parse(doorToken(secret, 4, w));
+    expect(checkDoorCode(secret, { ...other, screenId: 3 }, 20, now)).toBe('forged');
+  });
+
+  it('reads a code from the check-in link the phone opens', () => {
+    const code = doorToken(secret, 7, 123);
+    expect(parseCode(checkInUrl('https://360.example.test/', code))).toMatchObject({ kind: 'door', screenId: 7, window: 123 });
+    expect(parseCode(`p1.${'a'.repeat(32)}`)).toEqual({ kind: 'printed', token: 'a'.repeat(32) });
+    expect(parseCode('https://evil.test/check-in?c=nonsense').kind).toBe('unknown');
+    expect(parseCode('p1.NOTHEX').kind).toBe('unknown');
+  });
+});
+
+describe('the payroll CSV', () => {
+  it('keeps Palm Nova’s header word for word', () => {
+    expect(MONTH_CSV_HEADER.join(',')).toBe(
+      'staff_id,surname,first_name,department,days_present,days_absent,late_arrivals,days_on_leave_paid,days_on_leave_unpaid,worked_while_on_leave,total_hours,corrections',
+    );
+  });
+  it('quotes and defuses formula cells', () => {
+    expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
+    expect(csvCell('+1')).toBe("'+1");
+    expect(csvCell('Field, North')).toBe('"Field, North"');
+    expect(csvCell(-3)).toBe('-3');
+    expect(csvLine(['A1-001', 'Kollie', 4.5])).toBe('A1-001,Kollie,4.5');
+  });
+  it('splits a name into surname and first names', () => {
+    expect(splitName('[Technician] Three Placeholder')).toEqual({ surname: 'Placeholder', firstName: '[Technician] Three' });
+    expect(splitName('Mononym')).toEqual({ surname: 'Mononym', firstName: '' });
+  });
+});
+
+describe('input checks', () => {
+  const base = { day: '2026-12-14', reasonCode: 'forgot_out' };
+  it('needs a time to add or move a scan, and a scan to move or remove', () => {
+    expect(correctionInput.safeParse({ ...base, type: 'add_out' }).success).toBe(false);
+    expect(correctionInput.safeParse({ ...base, type: 'add_out', time: '17:05' }).success).toBe(true);
+    expect(correctionInput.safeParse({ ...base, type: 'void_scan' }).success).toBe(false);
+    expect(correctionInput.safeParse({ ...base, type: 'change_time', scanId: 4, time: '25:00' }).success).toBe(false);
+    expect(correctionInput.safeParse({ ...base, type: 'leave_paid' }).success).toBe(true);
+  });
+  it('needs a note when the reason is "other"', () => {
+    expect(correctionInput.safeParse({ day: '2026-12-14', type: 'excused', reasonCode: 'other' }).success).toBe(false);
+    expect(correctionInput.safeParse({ day: '2026-12-14', type: 'excused', reasonCode: 'other', note: 'Clinic visit' }).success).toBe(true);
+  });
+  it('allows only the offered rotation times, and real dates for printed codes', () => {
+    expect(screenInput.safeParse({ name: 'Front door', place: 'Head office', rotationSeconds: 20 }).success).toBe(true);
+    expect(screenInput.safeParse({ name: 'Front door', place: 'Head office', rotationSeconds: 5 }).success).toBe(false);
+    expect(printedCodeInput.safeParse({ place: 'Site office', validUntil: '2027-02-30' }).success).toBe(false);
+  });
+});
