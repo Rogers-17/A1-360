@@ -4,6 +4,7 @@ import type { UserRow } from '@a1/core/services';
 import { LoadError } from '@/components/settings/LoadError';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
+import { UsersRolesHead } from '@/components/people/UsersRolesHead';
 import { Pager } from '@/components/ui/Pager';
 import { firstParam, formatDateTime, initials, queryString, roleLabel } from '@/lib/format';
 import { apiGet, getMe } from '@/lib/server-api';
@@ -30,10 +31,7 @@ export default async function UsersPage({ searchParams }: PageProps<'/settings/u
 
   return (
     <>
-      <p className="text-sm text-ink-3">
-        Everyone who can sign in to A1 360, and the roles that decide what they see. Accounts are deactivated, never
-        deleted, so their history stays.
-      </p>
+      <UsersRolesHead permissions={user.permissions} current="users" />
       <section className="card" aria-labelledby="users-title">
         <div className="card-head">
           <h2 id="users-title" className="t-h3">

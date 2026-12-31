@@ -3,6 +3,7 @@ import type { PermissionGroup, RoleDetail } from '@a1/core/services';
 import { RoleForm } from '@/components/people/RoleForm';
 import { LoadError } from '@/components/settings/LoadError';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
+import { UsersRolesHead } from '@/components/people/UsersRolesHead';
 import { apiGet, getMe } from '@/lib/server-api';
 
 export const metadata = { title: 'Role — Settings' };
@@ -17,5 +18,10 @@ export default async function RolePage({ params }: PageProps<'/settings/roles/[i
   ]);
   if (!role.ok) return <LoadError status={role.status} body={role.body} />;
   if (!groups.ok) return <LoadError status={groups.status} body={groups.body} />;
-  return <RoleForm key={role.data.role.id} role={role.data.role} groups={groups.data.groups} held={user.permissions} />;
+  return (
+    <>
+      <UsersRolesHead permissions={user.permissions} />
+      <RoleForm key={role.data.role.id} role={role.data.role} groups={groups.data.groups} held={user.permissions} />
+    </>
+  );
 }

@@ -1,5 +1,6 @@
 import { can } from '@a1/core/auth';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
+import { PageHead } from '@/components/ui/PageHead';
 import { getMe } from '@/lib/server-api';
 import { StatusForm } from '../StatusForm';
 
@@ -9,5 +10,10 @@ export default async function NewStatusPage({ searchParams }: PageProps<'/settin
   const user = await getMe();
   if (!can(user.permissions, 'manage_status_lists')) return <ForbiddenView bare />;
   const { kind } = await searchParams;
-  return <StatusForm kind={kind === 'PROJECT' ? 'PROJECT' : 'TICKET'} />;
+  return (
+    <>
+      <PageHead title="Status lists" />
+      <StatusForm kind={kind === 'PROJECT' ? 'PROJECT' : 'TICKET'} />
+    </>
+  );
 }

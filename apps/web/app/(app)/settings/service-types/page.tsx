@@ -3,6 +3,7 @@ import { can } from '@a1/core/auth';
 import type { ServiceTypeSummary } from '@a1/core/services';
 import { LoadError } from '@/components/settings/LoadError';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
+import { PageHead } from '@/components/ui/PageHead';
 import { apiGet, getMe } from '@/lib/server-api';
 
 export const metadata = { title: 'Service types — Settings' };
@@ -15,20 +16,17 @@ export default async function ServiceTypesPage() {
   const rows = result.data.serviceTypes;
 
   return (
-    <section className="card" aria-labelledby="st-title">
-      <div className="card-head">
-        <div>
-          <h2 id="st-title" className="t-h3">
-            Service types
-          </h2>
-          <p className="text-sm text-ink-3">
-            The kinds of work A-1 does. Each has the assessment questions a technician answers on site.
-          </p>
-        </div>
-        <Link href="/settings/service-types/new" className="btn btn-primary">
-          New service type
-        </Link>
-      </div>
+    <>
+      <PageHead
+        title="Service types"
+        subtitle="The kinds of work A-1 does. Each has the assessment questions a technician answers on site."
+        actions={
+          <Link href="/settings/service-types/new" className="btn btn-primary">
+            New service type
+          </Link>
+        }
+      />
+    <section className="card" aria-label="Service types">
       {rows.length === 0 ? (
         <div className="px-6 py-10 text-center">
           <h3 className="t-h3">No service types yet</h3>
@@ -71,5 +69,6 @@ export default async function ServiceTypesPage() {
         </div>
       )}
     </section>
+    </>
   );
 }

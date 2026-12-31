@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { can } from '@a1/core/auth';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
+import { PageHead } from '@/components/ui/PageHead';
 import { formatDateTime } from '@/lib/format';
 import { apiGet, getMe } from '@/lib/server-api';
 import { AuditChanges, type AuditDetails } from './AuditChanges';
@@ -77,7 +78,7 @@ export default async function AuditPage({ searchParams }: PageProps<'/settings/a
     if (result.status === 403) return <ForbiddenView bare />;
     return (
       <div className="flex flex-col gap-4">
-        <h2 className="t-h2">Audit log</h2>
+        <PageHead title="Audit log" subtitle="Every change, approval, sign-in and refused request, with who did it and from where." />
         <div className="alert alert-danger" role="alert">
           {result.body.error.message}{' '}
           <Link href="/settings/audit">Clear the filters</Link>
@@ -97,10 +98,7 @@ export default async function AuditPage({ searchParams }: PageProps<'/settings/a
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h2 className="t-h2">Audit log</h2>
-        <p className="mt-1 text-sm text-ink-3">Who did what, and when. Read-only. Times are Monrovia time.</p>
-      </div>
+      <PageHead title="Audit log" subtitle="Every change, approval, sign-in and refused request, with who did it and from where." />
 
       <section className="card">
         <form method="get" className="flex flex-wrap items-end gap-3 border-b border-line px-4 py-3">

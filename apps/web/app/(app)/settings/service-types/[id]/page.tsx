@@ -2,6 +2,7 @@ import { can } from '@a1/core/auth';
 import type { ServiceTypeDetail } from '@a1/core/services';
 import { LoadError } from '@/components/settings/LoadError';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
+import { PageHead } from '@/components/ui/PageHead';
 import { apiGet, getMe } from '@/lib/server-api';
 import { AddQuestionForm } from '../AddQuestionForm';
 import { QuestionSet } from '../QuestionSet';
@@ -19,6 +20,7 @@ export default async function ServiceTypePage({ params }: PageProps<'/settings/s
 
   return (
     <>
+      <PageHead title="Service types" />
       <div>
         <h2 className="t-h2">{serviceType.name}: assessment questions</h2>
         <p className="text-sm text-ink-3">

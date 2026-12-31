@@ -3,6 +3,7 @@ import type { SequenceView } from '@a1/core/services';
 import { monroviaYear } from '@a1/core/settings';
 import { LoadError } from '@/components/settings/LoadError';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
+import { PageHead } from '@/components/ui/PageHead';
 import { apiGet, getMe } from '@/lib/server-api';
 import { NumberingTable } from './NumberingTable';
 
@@ -16,7 +17,7 @@ export default async function NumberingPage() {
 
   return (
     <>
-      <p className="text-sm text-ink-3">How each kind of record gets its number. Numbers are never reused, even when a record is voided.</p>
+      <PageHead title="Numbering" subtitle="How each kind of record gets its number. Numbers are never reused, even when a record is voided." />
       <div role="note" className="note">
         <span className="badge b-warning flex-none">Needs CEO OK</span>
         <span className="text-ink">

@@ -3,6 +3,7 @@ import { can } from '@a1/core/auth';
 import type { StatusView } from '@a1/core/services';
 import { LoadError } from '@/components/settings/LoadError';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
+import { PageHead } from '@/components/ui/PageHead';
 import { apiGet, getMe } from '@/lib/server-api';
 
 export const metadata = { title: 'Status lists — Settings' };
@@ -17,10 +18,10 @@ export default async function StatusListsPage() {
 
   return (
     <>
-      <p className="text-sm text-ink-3">
-        The steps tickets and projects move through. Records point to the status itself, so renaming a label never changes
-        history. Statuses are switched off, never deleted.
-      </p>
+      <PageHead
+        title="Status lists"
+        subtitle="The steps tickets and projects move through. Records point to the status itself, so renaming a label never changes history. Statuses are switched off, never deleted."
+      />
       {result.data.groups.map((group) => (
         <section key={group.kind} className="card" aria-labelledby={`sl-${group.kind}`}>
           <div className="card-head">
@@ -59,7 +60,7 @@ export default async function StatusListsPage() {
                       </td>
                       <td>
                         <span className="flex flex-wrap gap-1.5">
-                          {row.isDefault && <span className="badge b-brand">Where new records start</span>}
+                          {row.isDefault && <span className="badge b-brand no-dot">Where new records start</span>}
                           {row.isTerminal && <span className="badge b-success">Counts as closed</span>}
                           {!row.isActive && <span className="badge">Not offered</span>}
                         </span>
