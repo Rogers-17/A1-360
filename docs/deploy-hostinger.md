@@ -81,34 +81,18 @@ Hostinger gives the app its port in `PORT`; the app uses it automatically. `API_
 
 **Moving from the two-app setup.** If `api.a1lib.com` and `360.a1lib.com` were set up as two apps before: copy the API app's environment variables into the `360.a1lib.com` app, change its build and start commands as above, rebuild, change both cron jobs to the new address (step 6), and check step 7. Only then remove the old API app. Removing or repointing the `api.a1lib.com` subdomain is a DNS change: it needs approval and is done by whoever holds that access.
 
-## 5. Tables, roles and the first Admin (SSH)
+## 5. Tables, roles and the first Admin (automatic)
 
-Run this after the first deploy, and again after every deploy that adds a migration (each feature's notes say when).
+Nothing to run by hand. Every time the app starts (after each deploy, and after saving environment variables), it first brings the database up to date, then starts serving:
 
-1. hPanel → **Advanced → SSH access**, connect, and `cd` into the **app's folder**. hPanel's Node.js app screen shows its path.
-2. The hPanel environment variables usually don't reach an SSH session, so type them in for this session only. `read -rs` keeps them off the screen and out of the shell history:
+- **Migrations** (`db:deploy`): new tables and columns are added. Migrations never delete data.
+- **Seed** (`db:seed`): adds whatever is missing: the 51 permissions and 9 roles, the day-one settings (status lists, service types, draft policy values, numbering), and the first Admin from `ADMIN_EMAIL` / `ADMIN_NAME` / `ADMIN_PASSWORD` if that account doesn't exist yet. It never overwrites something already there.
 
-```
-read -rs DATABASE_URL && export DATABASE_URL
-npm run db:deploy
-```
+If either step fails, the app stops instead of running on a half-updated database, and **Runtime logs** shows why (never a password or secret).
 
-3. For the first deploy only, also set the Admin details and seed:
+The first Admin is the CEO's account. The CEO holds every permission, so they can change company details, policy values (working days, start time, late rule) and numbering in Settings. The Admin must change the password at first sign-in. After that, **remove `ADMIN_PASSWORD` from Environment variables** and save. The CEO's real email goes only in hPanel, never in the repo or the zip.
 
-```
-read -r ADMIN_EMAIL && export ADMIN_EMAIL
-read -r ADMIN_NAME && export ADMIN_NAME
-read -rs ADMIN_PASSWORD && export ADMIN_PASSWORD
-npm run db:seed
-exit
-```
-
-- `db:deploy` creates or updates the tables. It never deletes data.
-- `db:seed` adds the 51 permissions and 9 roles, plus the day-one settings (status lists, service types, draft policy values). It creates the first Admin from `ADMIN_EMAIL` / `ADMIN_PASSWORD` if that account doesn't exist yet. It never overwrites something already there, so it is safe to run on every deploy.
-
-The first Admin is the CEO's account. The CEO holds every permission, so they can change company details, policy values (working days, start time, late rule) and numbering in Settings. The Admin must change the password at first sign-in. After that, **remove `ADMIN_PASSWORD` from hPanel**.
-
-The CEO's real email goes only in hPanel and the SSH session, never in the repo or the zip.
+**By hand, only if ever needed** (for example from your PC with a temporary `.env` pointing at the live database): `npm run db:deploy`, then `npm run db:seed`. Afterwards put your local `.env` back on your local database, so `npm run dev` never writes to the live one.
 
 ## 6. Cron health check (once)
 
@@ -138,9 +122,8 @@ It sends nothing until a time is set in Settings → Policy → "Absence email" 
 ## 8. Every later deploy
 
 1. On your PC: run the checks, then `npm run package`.
-2. hPanel → the app → upload the new zip → build and restart.
-3. If the release adds a migration: SSH, `cd` into the app folder, `read -rs DATABASE_URL && export DATABASE_URL`, `npm run db:deploy` (and `npm run db:seed` if the feature's notes say so). Run it straight after the build, before staff use the new version.
-   - **P3 release:** add `ATTENDANCE_QR_SECRET` to the app's environment first (step 2), then run `npm run db:deploy` and `npm run db:seed` (the seed adds the five new draft policy values, and the Staff ID numbering, which continues after the highest existing `A1-NNN` staff ID) and add the absence-email cron job from step 6. Set up each door tablet from HR → Check-in codes → Pairing link.
+2. hPanel → the app → **Deployments → Redeploy → Upload new files** → choose the new zip → **Save and redeploy**. The build settings and environment variables stay as they are.
+3. That's all: on start the app applies any new migrations and seeds what's missing (step 5). If a release needs a new environment variable, its notes say so; add it before redeploying.
 4. Repeat the checks in step 7.
 
 The API and the pages are built and restarted together, so a page never calls an API that isn't there yet.
