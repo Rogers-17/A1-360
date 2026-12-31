@@ -7,7 +7,7 @@ import { EmployeeRecord } from '@/components/people/EmployeeRecord';
 import { PayForm } from '@/components/people/PayForm';
 import { LoadError } from '@/components/settings/LoadError';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
-import { ruleLine } from '@/lib/attendance-labels';
+import { rulesSummary } from '@/lib/attendance-labels';
 import { firstParam, queryString, todayInMonrovia } from '@/lib/format';
 import { apiGet, getMe } from '@/lib/server-api';
 
@@ -50,7 +50,7 @@ export default async function EmployeePage({ params, searchParams }: PageProps<'
     return (
       <>
         {header}
-        <p className="text-sm text-ink-3">{ruleLine(a.rules)}</p>
+        <p className="text-sm text-ink-3">{rulesSummary(a.rules)}</p>
         <PersonMonthView
           data={a}
           selected={selected}
@@ -102,6 +102,7 @@ export default async function EmployeePage({ params, searchParams }: PageProps<'
         employee={employee}
         options={options?.ok ? options.data : null}
         canOpenAccount={can(user.permissions, 'manage_users')}
+        canResetPassword={can(user.permissions, 'manage_users') && employee.accountActive && employee.userId !== user.id}
       />
     </>
   );

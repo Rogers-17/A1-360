@@ -11,8 +11,15 @@ import { formatDate, formatDateTime } from '@/lib/format';
 import { CONTRACT_LABELS, GENDER_LABELS, MARITAL_LABELS } from '@/lib/people-labels';
 import { ContractForm } from './ContractForm';
 import { EmployeeFieldset, employeePayload, type EmployeeValues } from './EmployeeFieldset';
+import { ResetPasswordButton } from './ResetPasswordButton';
 
-type Props = { employee: EmployeeDetail; options: PeopleOptions | null; canOpenAccount: boolean };
+type Props = {
+  employee: EmployeeDetail;
+  options: PeopleOptions | null;
+  canOpenAccount: boolean;
+  /** Holds manage_users, the account is active and it isn't the viewer's own. */
+  canResetPassword: boolean;
+};
 
 const valuesOf = (e: EmployeeDetail): EmployeeValues => ({
   staffId: e.staffId,
@@ -24,7 +31,7 @@ const valuesOf = (e: EmployeeDetail): EmployeeValues => ({
 });
 
 /** One staff record. Everyone who may see it gets the details; HR also gets the edit form and leaver actions. */
-export function EmployeeRecord({ employee: e, options, canOpenAccount }: Props) {
+export function EmployeeRecord({ employee: e, options, canOpenAccount, canResetPassword }: Props) {
   const router = useRouter();
   const initial = valuesOf(e);
   const [values, setValues] = useState<EmployeeValues>(initial);
@@ -141,6 +148,7 @@ export function EmployeeRecord({ employee: e, options, canOpenAccount }: Props) 
               <dt>Account</dt>
               <dd>
                 <Link href={`/settings/users/${e.userId}`}>Open in Settings → Users</Link>
+                {canResetPassword && <ResetPasswordButton userId={e.userId} name={e.name} />}
               </dd>
             </>
           )}
