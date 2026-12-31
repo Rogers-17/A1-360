@@ -1,21 +1,25 @@
-import { createPrisma } from '@a1/core/db';
-import { env, EnvError } from '@a1/core/env';
+import { createPrisma, type PrismaClient } from '@a1/core/db';
+import { env, EnvError, type Env } from '@a1/core/env';
 import { createApp, type AppOptions } from './app';
 import { createAuth } from './auth';
 import { createMailer } from './lib/mail';
 
 /**
  * Starts the server: the API on its own (server.ts) or the API with the web
- * app in one process (one-app.ts). `options` gets the port before the app is
- * built, so the web app can be told where to reach the API.
+ * app in one process (one-app.ts). `prepare` runs before the app is built and
+ * listens: the one app sets up the database there and tells the web app where
+ * to reach the API.
  */
-export async function boot(label: string, options: (port: number) => AppOptions | Promise<AppOptions> = () => ({})): Promise<void> {
+export type BootContext = { port: number; db: PrismaClient; env: Env };
+
+export async function boot(label: string, prepare: (ctx: BootContext) => AppOptions | Promise<AppOptions> = () => ({})): Promise<void> {
   try {
     const config = env();
     const db = createPrisma(config.DATABASE_URL);
     // Hostinger's Node.js apps pass the port in PORT; locally we use API_PORT.
     const port = Number(process.env.PORT ?? config.API_PORT);
-    const app = createApp({ env: config, db, auth: createAuth(db, config), sendMail: createMailer(config), now: () => new Date() }, await options(port));
+    const options = await prepare({ port, db, env: config });
+    const app = createApp({ env: config, db, auth: createAuth(db, config), sendMail: createMailer(config), now: () => new Date() }, options);
     const server = app.listen(port, () => {
       console.log('[%s] A1 360 listening on http://localhost:%d (%s)', label, port, config.NODE_ENV);
     });
@@ -33,6 +37,7 @@ export async function boot(label: string, options: (port: number) => AppOptions 
       console.error(`[${label}] ${error.message}\nCopy .env.example to .env at the repo root and fill it in.`);
       process.exit(1);
     }
-    throw error;
+    console.error(`[${label}] could not start:`, error);
+    process.exit(1);
   }
 }

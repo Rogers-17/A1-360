@@ -1,17 +1,26 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import next from 'next';
+import type { PrismaClient } from '@a1/core/db';
+import { runSeed } from '@a1/core/seed';
 import { boot } from './boot';
 
 /**
- * One app on one address (`npm run start:app`), the way SmartSchool runs its
- * website and API from one folder: Express answers /api/*, and every other
- * path goes to the built Next.js web app, in a single Node process.
+ * One app on one address (`npm run start:app`, Hostinger's entry file), the
+ * way SmartSchool runs its website and API from one folder: Express answers
+ * /api/*, and every other path goes to the built Next.js web app, in a single
+ * Node process. Each start also brings the database up to date, so a deploy
+ * needs no terminal.
  */
 
-// dist/one-app.js (or src/ under tsx) → apps/web, built by `npm run build`.
-const webDir = fileURLToPath(new URL('../../web', import.meta.url));
+// dist/one-app.js (or src/ under tsx) → the repo root and apps/web, built by `npm run build`.
+const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+const webDir = path.join(repoRoot, 'apps/web');
 
-void boot('app', async (port) => {
+void boot('app', async ({ port, db }) => {
+  await setUpDatabase(db);
   // The web app's server code fetches the API over loopback (lib/server-api.ts): here that is this same process.
   process.env.API_INTERNAL_URL = `http://127.0.0.1:${port}`;
   const web = next({ dev: false, dir: webDir });
@@ -29,3 +38,17 @@ void boot('app', async (port) => {
     },
   };
 });
+
+/**
+ * `npm run db:deploy` then `npm run db:seed`, before any request is served:
+ * new migrations are applied (they never delete data) and the seed adds only
+ * what is missing (roles, settings, the first Admin from ADMIN_*). If either
+ * fails the app stops rather than run on a half-updated database.
+ */
+async function setUpDatabase(db: PrismaClient): Promise<void> {
+  const cli = path.join(repoRoot, 'node_modules/prisma/build/index.js');
+  if (!existsSync(cli)) throw new Error('The Prisma CLI is missing from node_modules: run npm install, then build again.');
+  console.log('[app] applying database migrations');
+  execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { cwd: path.join(repoRoot, 'packages/core'), stdio: 'inherit' });
+  await runSeed(db, process.env);
+}

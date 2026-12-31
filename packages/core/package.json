@@ -12,7 +12,8 @@
     "./settings": "./src/settings/index.ts",
     "./people": "./src/people/index.ts",
     "./attendance": "./src/attendance/index.ts",
-    "./attendance/labels": "./src/attendance/labels.ts"
+    "./attendance/labels": "./src/attendance/labels.ts",
+    "./seed": "./src/seed/run.ts"
   },
   "scripts": {
     "db:generate": "prisma generate",
