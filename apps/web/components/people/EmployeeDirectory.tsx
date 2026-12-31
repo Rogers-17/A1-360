@@ -4,11 +4,12 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { EmployeeFacets, EmployeeRow } from '@a1/core/services';
+import { Avatar } from '@/components/ui/Avatar';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Icon } from '@/components/ui/Icon';
 import { Toast } from '@/components/ui/Toast';
 import { getJson, postJson } from '@/lib/client-api';
-import { formatMonthYear, initials, queryString } from '@/lib/format';
+import { formatMonthYear, queryString } from '@/lib/format';
 import { EMPLOYMENT_STATUS } from '@/lib/people-labels';
 import { EmployeeDrawer } from './EmployeeDrawer';
 
@@ -243,9 +244,7 @@ export function EmployeeDirectory({ first, facets, query, canManage, teamOnly }:
                     <tr key={row.id}>
                       <th scope="row">
                         <span className="inline-flex items-center gap-2.5">
-                          <span className="avatar" aria-hidden="true">
-                            {initials(row.name)}
-                          </span>
+                          <Avatar userId={row.userId} name={row.name} photoUpdatedAt={row.photoUpdatedAt} gender={row.gender} />
                           <span className="flex flex-col">
                             <button type="button" className="linkbtn" onClick={(e) => openProfile(row, e.currentTarget)}>
                               {row.name}

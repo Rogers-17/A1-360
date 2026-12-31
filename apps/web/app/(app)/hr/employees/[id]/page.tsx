@@ -57,17 +57,18 @@ export default async function EmployeePage({ params, searchParams }: PageProps<'
   ]);
   const payView = pay?.ok ? pay.data.pay : null;
   const status = EMPLOYMENT_STATUS[e.status];
-  const salary = payView?.salary?.basicSalary ? `${payView.salary.salaryCurrency} ${payView.salary.basicSalary}` : null;
+  const salary = payView?.salary?.basicSalary ? `${payView.salary.salaryCurrency} ${payView.salary.basicSalary}` : '—';
 
+  // SmartSchool's order. Basic salary only for people who may open Pay (shown while the salary switch is on).
   const rows: [string, ReactNode][] = [
-    ['Staff ID', <span key="id" className="mono">{e.staffId}</span>],
+    ['Staff ID', e.staffId],
     ['Role', e.roles.join(', ') || 'No role'],
-    ['Job title', e.jobTitle || '—'],
+    ['Designation', e.jobTitle || '—'],
     ['Department', e.department?.name ?? '—'],
+    ...(payView ? ([['Basic salary', salary]] as [string, ReactNode][]) : []),
     ['Contract type', CONTRACT_LABELS[e.contract.contractType] ?? e.contract.contractType],
-    ['Date joined', formatDate(e.startDate)],
+    ['Date of joining', formatDate(e.startDate)],
   ];
-  if (salary) rows.push(['Basic salary', salary]);
 
   return (
     <>
@@ -79,7 +80,9 @@ export default async function EmployeePage({ params, searchParams }: PageProps<'
         <IdentityCard
           userId={e.userId}
           name={e.name}
+          staffId={e.staffId}
           photoUpdatedAt={e.photoUpdatedAt}
+          gender={e.gender}
           badges={
             <>
               <span className={`badge ${status.tone}`}>{status.label}</span>
@@ -88,6 +91,7 @@ export default async function EmployeePage({ params, searchParams }: PageProps<'
           }
           rows={rows}
           card={card.ok ? card.data.card : null}
+          cardError={!card.ok && card.status !== 404 ? 'The QR code could not be loaded. Reload the page; if it keeps failing, tell the administrator.' : undefined}
         />
         <div className="stack">
           <EmployeeActions
@@ -141,9 +145,11 @@ async function AttendanceTab({ employee: e, sp, today }: { employee: EmployeeDet
       <PersonMonthView
         data={a}
         selected={selected}
+        today={today}
         basePath={`/hr/employees/${e.id}`}
         params={{ tab: 'attendance' }}
         currentMonth={today.slice(0, 7)}
+        log={firstParam(sp.log) === 'attn' ? 'attn' : 'all'}
         correction={a.canCorrect ? { kind: 'direct', employeeId: e.id, name: e.name } : null}
       />
     </>

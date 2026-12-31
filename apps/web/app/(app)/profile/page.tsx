@@ -132,16 +132,19 @@ async function Details({ userId }: { userId: string }) {
         heading="h2"
         userId={userId}
         name={p.name}
+        staffId={p.employee.staffId}
         photoUpdatedAt={p.photo?.updatedAt ?? null}
+        gender={p.details.gender}
         rows={[
-          ['Staff ID', <span key="id" className="mono">{p.employee.staffId}</span>],
+          ['Staff ID', p.employee.staffId],
           ['Role', roleLabel(p.roles)],
-          ['Job title', p.employee.jobTitle || '—'],
+          ['Designation', p.employee.jobTitle || '—'],
           ['Department', p.employee.department ?? '—'],
           ['Contract type', CONTRACT_LABELS[p.employee.contractType] ?? p.employee.contractType],
-          ['Date joined', formatDate(p.employee.startDate)],
+          ['Date of joining', formatDate(p.employee.startDate)],
         ]}
         card={ownCard}
+        cardError={!card.ok ? 'The QR code could not be loaded. Reload the page; if it keeps failing, tell the administrator.' : undefined}
         footer={
           ownCard?.svg && (
             <Link href="/profile/card" className="btn btn-outline btn-sm">

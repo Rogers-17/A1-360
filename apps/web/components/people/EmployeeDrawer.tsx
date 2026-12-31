@@ -60,7 +60,7 @@ export function EmployeeDrawer({ row, onClose }: Props) {
       <aside className="drawer w-[min(420px,100vw)]" role="dialog" aria-modal="true" aria-labelledby="pf-title">
         <div className="card-head">
           <span className="inline-flex min-w-0 items-center gap-3">
-            <Avatar userId={row.userId} name={row.name} photoUpdatedAt={detail?.photoUpdatedAt ?? null} className="size-11 text-[15px]" />
+            <Avatar userId={row.userId} name={row.name} photoUpdatedAt={row.photoUpdatedAt} gender={row.gender} className="size-11 text-[15px]" />
             <span className="flex min-w-0 flex-col">
               <h2 id="pf-title" className="t-h2">
                 {row.name}
