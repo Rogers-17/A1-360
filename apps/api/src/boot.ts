@@ -19,19 +19,23 @@ export async function boot(label: string, prepare: (ctx: BootContext) => AppOpti
     const db = createPrisma(config.DATABASE_URL);
     // Hostinger's Node.js apps pass the port in PORT; locally we use API_PORT.
     const port = Number(process.env.PORT ?? config.API_PORT);
-    // Listen straight away (Hostinger expects it within seconds) and answer
-    // "starting" until `prepare` has finished, then hand requests to the app.
-    let handler: RequestListener = (_req, res) => {
-      res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8', 'retry-after': '5' });
-      res.end('A1 360 is starting. Try again in a moment.');
-    };
-    const server = createServer((req, res) => handler(req, res));
+    // Listen straight away (Hostinger expects it within seconds). Hostinger
+    // starts the app on the first request after a quiet spell, so requests that
+    // arrive during setup wait for it (a few seconds) instead of getting an error.
+    const ready: { app?: RequestListener } = {};
+    const waiting: Array<(app: RequestListener) => void> = [];
+    const server = createServer((req, res) => {
+      if (ready.app) ready.app(req, res);
+      else waiting.push((app) => app(req, res));
+    });
     server.listen(port, () => {
       console.log(`[${label}] A1 360 listening on http://localhost:${port} (${config.NODE_ENV})`);
     });
     const options = await prepare({ port, db, env: config });
-    handler = createApp({ env: config, db, auth: createAuth(db, config), sendMail: createMailer(config), now: () => new Date() }, options);
+    const app = createApp({ env: config, db, auth: createAuth(db, config), sendMail: createMailer(config), now: () => new Date() }, options);
+    ready.app = app;
     console.log(`[${label}] ready`);
+    for (const serve of waiting.splice(0)) serve(app);
 
     const stop = (signal: string) => {
       console.log(`[${label}] ${signal} received, closing`);
