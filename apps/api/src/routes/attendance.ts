@@ -15,7 +15,6 @@ import {
   holidayInput,
   holidayListQuery,
   isDay,
-  lateReasonInput,
   monthGridQuery,
   monthQuery,
   newSecret,
@@ -56,7 +55,6 @@ import {
   requestPhoneMove,
   rollCall,
   screenPairingLink,
-  setLateReason,
   stopPrintedCode,
   testEmail,
   unpairScreen,
@@ -113,10 +111,6 @@ export function attendanceRoutes(deps: AppDeps): Router {
       if (!result.repeated) void sendCheckInEmail(deps, result);
     },
   );
-  router.patch('/attendance/scans/:id/late-reason', requirePermission('clock_in_out'), async (req, res) => {
-    await setLateReason(deps.db, actorOf(req), idParam(req), parseBody(lateReasonInput, req.body).reason, deps.now());
-    res.json({ ok: true });
-  });
   router.get('/attendance/me', requirePermission('clock_in_out'), async (req, res) => {
     res.json({ attendance: await myAttendance(deps.db, req.user!.id, parseQuery(monthQuery, req.query).month, deps.now()) });
   });

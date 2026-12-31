@@ -5,7 +5,6 @@ import { env, signedInApp } from './helpers';
 /** Every attendance route, with the permission it needs. */
 const ROUTES: { method: 'get' | 'post' | 'patch' | 'delete'; path: string; needs: string }[] = [
   { method: 'post', path: '/api/v1/attendance/check-in', needs: 'clock_in_out' },
-  { method: 'patch', path: '/api/v1/attendance/scans/1/late-reason', needs: 'clock_in_out' },
   { method: 'get', path: '/api/v1/attendance/me', needs: 'clock_in_out' },
   { method: 'post', path: '/api/v1/attendance/me/corrections', needs: 'clock_in_out' },
   { method: 'post', path: '/api/v1/attendance/me/corrections/day', needs: 'clock_in_out' },

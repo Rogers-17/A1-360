@@ -6,7 +6,7 @@ import type { CheckInResult, MyAttendance, RuleNote } from '@a1/core/services';
 import { Avatar } from '@/components/ui/Avatar';
 import { Icon } from '@/components/ui/Icon';
 import { Toast } from '@/components/ui/Toast';
-import { patchJson, postJson } from '@/lib/client-api';
+import { postJson } from '@/lib/client-api';
 import { clock12, minutes12, ruleLine } from '@/lib/attendance-labels';
 import { TIME_ZONE } from '@/lib/format';
 import { CAMERA_MESSAGES, cameraBlocker, QrScanner, type CameraProblem } from './QrScanner';
@@ -193,7 +193,6 @@ export function CheckIn({ code, person, today: initialToday, rules }: Props) {
           <Done
             result={state.result}
             person={person}
-            onToast={setToast}
             onCheckOut={() => {
               setCheckingOut(true);
               scan();
@@ -272,23 +271,7 @@ export function CheckIn({ code, person, today: initialToday, rules }: Props) {
   );
 }
 
-function Done({ result, person, onToast, onCheckOut }: { result: CheckInResult; person: CheckInPerson; onToast: (t: ToastState) => void; onCheckOut: () => void }) {
-  const [reason, setReason] = useState('');
-  const [sent, setSent] = useState(false);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const send = async () => {
-    if (!reason.trim()) return onToast({ title: 'No reason added', message: 'Nothing to send: the reason is optional.' });
-    setBusy(true);
-    const r = await patchJson(`/api/v1/attendance/scans/${result.scanId}/late-reason`, { reason: reason.trim() });
-    setBusy(false);
-    if (!r.ok) return setError(r.message);
-    setSent(true);
-    setError('');
-    onToast({ title: 'Reason sent', message: 'Your reason is with HR.' });
-  };
-
+function Done({ result, person, onCheckOut }: { result: CheckInResult; person: CheckInPerson; onCheckOut: () => void }) {
   const isIn = result.kind === 'in';
   const badge = !isIn ? { label: 'Day complete', cls: 'b-brand' } : result.late ? { label: 'Late', cls: 'b-warning' } : { label: 'On time', cls: 'b-success' };
 
@@ -318,26 +301,6 @@ function Done({ result, person, onToast, onCheckOut }: { result: CheckInResult; 
           </span>
         </div>
       </div>
-
-      {isIn && result.late && !sent && (
-        <form
-          className="ci-panel"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void send();
-          }}
-        >
-          <label className="field">
-            Add a reason (optional)
-            <textarea className="textarea" rows={3} maxLength={200} placeholder="For example: the bus broke down." value={reason} onChange={(e) => setReason(e.target.value)} />
-            <span className="hint">HR sees it with your check-in. It does not change the time.</span>
-          </label>
-          {error && <span className="err">{error}</span>}
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            Send reason
-          </button>
-        </form>
-      )}
 
       {isIn && (
         <>

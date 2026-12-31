@@ -4,7 +4,7 @@ import { effectiveEvents, isCheckedIn, isLate, isWorkingDay } from '../../attend
 import { dayOf, nextDay, startOfDay, timeOfDay } from '../../attendance/time';
 import { checkDoorCode, checkStaffMac, hashSecret, parseCode } from '../../attendance/tokens';
 import { audit } from '../../audit';
-import { notFound, RuleError, type Actor } from '../errors';
+import { RuleError, type Actor } from '../errors';
 import { attendancePolicy, holidaysBetween, loadFacts, METHOD_LABELS } from './common';
 
 /**
@@ -207,16 +207,6 @@ async function findRepeat(db: PrismaClient, employeeId: number, requestId: strin
     place: s.doorScreen?.place ?? s.printedCode?.place ?? '',
     repeated: true,
   };
-}
-
-/** The optional late reason, added by the person within 15 minutes of checking in. */
-export async function setLateReason(db: PrismaClient, actor: Actor, scanId: number, reason: string, now: Date): Promise<void> {
-  const scan = await db.attendanceScan.findUnique({ where: { id: scanId }, select: { id: true, at: true, kind: true, result: true, employee: { select: { userId: true } } } });
-  if (!scan || scan.employee.userId !== actor.userId || scan.result !== 'accepted' || scan.kind !== 'in') throw notFound('No such check-in.');
-  if (now.getTime() - scan.at.getTime() > 15 * 60_000) {
-    throw new RuleError(409, 'too_late', 'A reason can be added within 15 minutes of checking in. Ask your supervisor to note it instead.');
-  }
-  await db.attendanceScan.update({ where: { id: scanId }, data: { lateReason: reason || null } });
 }
 
 /** "Ask HR to move it": a phone change request for the device this request came from. */

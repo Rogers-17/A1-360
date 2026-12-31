@@ -21,10 +21,6 @@ export const checkInInput = z.object({
     .regex(/^[A-Za-z0-9-]{8,64}$/, 'Missing request id.'),
 });
 
-export const lateReasonInput = z.object({
-  reason: z.string().trim().max(200, 'At most 200 characters.').default(''),
-});
-
 export const correctionInput = z
   .object({
     day: day(),

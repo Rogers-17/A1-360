@@ -561,7 +561,7 @@ enum ScanRefusal {
 }
 
 /// Every check-in attempt, accepted or refused (the refused ones are the
-/// "today's scans" log). Never updated, except to add an optional late reason.
+/// "today's scans" log). Never updated.
 model AttendanceScan {
   id            Int                    @id @default(autoincrement())
   employeeId    Int
@@ -579,7 +579,7 @@ model AttendanceScan {
   /// SHA-256 of the phone's device cookie.
   deviceHash    String?                @db.Char(64)
   userAgent     String?                @db.VarChar(200)
-  lateReason    String?                @db.VarChar(200)
+  lateReason    String?                @db.VarChar(200) // no longer asked for; kept for reasons given before
   /// The phone's id for this attempt, so a double tap records once.
   requestId     String                 @db.VarChar(64)
   corrections   AttendanceCorrection[]
