@@ -33,6 +33,10 @@ export const REFUSAL_LABELS: Record<string, string> = {
 export const clock = (iso: string | null) =>
   iso ? new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: TIME_ZONE }).format(new Date(iso)) : '—';
 
+/** "7:48 AM" in Monrovia (canvas HR → Attendance). */
+export const clock12 = (iso: string) =>
+  new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: TIME_ZONE }).format(new Date(iso));
+
 export const hours = (minutes: number) => (minutes === 0 ? '—' : `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`);
 
 /** "Work starts 08:00 · late after 08:15 (draft)", or why lateness isn't judged. */

@@ -22,6 +22,12 @@ export function formatDate(day: string | null): string {
   return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day.slice(0, 10)}T00:00:00Z`));
 }
 
+/** "Jan 2019" (canvas HR, Started column). */
+export function formatMonthYear(day: string | null): string {
+  if (!day) return '—';
+  return new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day.slice(0, 10)}T00:00:00Z`));
+}
+
 /** Two letters for an avatar without a photo: first and last name. */
 export function initials(name: string): string {
   const parts = name.replace(/[[\]]/g, '').trim().split(/\s+/).filter(Boolean);

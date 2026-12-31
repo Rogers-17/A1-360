@@ -256,7 +256,9 @@
   }
 
   /* People screens (canvas Roles.dc.html, HR.dc.html): lists, cards, profile. */
-  .toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--color-line); }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--color-line); }
+  /* Filter forms with labelled fields (screens not yet rebuilt to the canvas) keep their bottom-aligned layout. */
+  .toolbar:has(.field) { align-items: flex-end; gap: 12px; padding: 16px 20px; }
   .toolbar .grow { flex: 1 1 220px; min-width: 0; }
   .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--color-line); font-size: 13px; color: var(--color-ink-3); }
   .empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 40px 24px; text-align: center; font-size: 14px; color: var(--color-ink-3); }
@@ -291,7 +293,7 @@
   @media (max-width: 767px) {
     .table-wide { display: none; }
     .rcards { display: block; }
-    .toolbar { padding: 12px 16px; }
+    .toolbar:has(.field) { padding: 12px 16px; }
     .dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
     .dl dd { margin-bottom: 10px; }
     .perm { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 16px; }
@@ -309,12 +311,19 @@
   .toolbar .search { flex: 1 1 220px; max-width: 360px; position: relative; }
   .toolbar .search .ico { position: absolute; left: 10px; top: 9px; color: var(--color-ink-3); }
   .toolbar .search .input { padding-left: 34px; }
+  .segwrap { max-width: 100%; overflow-x: auto; }
+  .segwrap .seg { flex-wrap: nowrap; }
+  .linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--color-navy-900); font-weight: 600; cursor: pointer; text-align: left; }
+  .linkbtn:hover { color: var(--color-link); text-decoration: underline; }
+  /* Canvas phone card: name and status on one line, details under it. */
+  .rcard.rcard-col { flex-direction: column; align-items: stretch; gap: 6px; padding: 14px 16px; min-height: 0; width: 100%; background: #fff; border: 0; border-bottom: 1px solid var(--color-line); font: inherit; text-align: left; cursor: pointer; }
   .bulkbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; background: var(--color-navy-50); border-bottom: 1px solid var(--color-navy-100); font-size: 13px; font-weight: 600; color: var(--color-navy-900); }
   .tscroll { overflow-x: auto; }
   .dt { overflow: clip; }
   .dt thead th { position: relative; }
   .dt thead th .sort { display: inline-flex; align-items: center; gap: 4px; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
-  .dt thead th .sort[aria-sort="ascending"], .dt thead th .sort[aria-sort="descending"] { color: var(--color-ink); }
+  .dt thead th .sort[aria-sort="ascending"], .dt thead th .sort[aria-sort="descending"],
+  .dt thead th[aria-sort="ascending"] .sort, .dt thead th[aria-sort="descending"] .sort { color: var(--color-ink); }
   .dt tbody th { padding: 0 12px; height: 52px; border-bottom: 1px solid var(--color-line); text-align: left; color: var(--color-ink); font-weight: 500; white-space: nowrap; }
   .dt tbody tr:hover th { background: #fafafd; }
   .dt tbody tr.is-selected td, .dt tbody tr.is-selected th { background: var(--color-navy-50); }
@@ -349,6 +358,7 @@
     .card-head { padding: 14px 16px; }
     .check { width: 20px; height: 20px; }
     .tscroll.cardable { display: none; }
+    .seg button, .seg a { height: 44px; }
   }
   @media (max-width: 479px) {
     .grid-kpi { grid-template-columns: minmax(0, 1fr); }

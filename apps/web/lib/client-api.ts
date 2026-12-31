@@ -18,7 +18,7 @@ export const putFile = <T>(path: string, file: Blob) =>
 export const postFile = <T>(path: string, file: Blob) =>
   send<T>('POST', path, { 'content-type': file.type || 'application/octet-stream' }, file);
 
-async function send<T>(method: 'POST' | 'PATCH' | 'DELETE' | 'PUT', path: string, headers: Record<string, string>, body: BodyInit): Promise<PostResult<T>> {
+async function send<T>(method: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT', path: string, headers: Record<string, string>, body: BodyInit | null): Promise<PostResult<T>> {
   let response: Response;
   try {
     response = await fetch(path, {
@@ -47,6 +47,11 @@ async function send<T>(method: 'POST' | 'PATCH' | 'DELETE' | 'PUT', path: string
     fields: error.fields ?? {},
     extra,
   };
+}
+
+/** Read JSON from our own /api (same origin, cookie included). */
+export async function getJson<T>(path: string): Promise<PostResult<T>> {
+  return send<T>('GET', path, {}, null);
 }
 
 export const postJson = <T>(path: string, body: unknown) => sendJson<T>('POST', path, body);

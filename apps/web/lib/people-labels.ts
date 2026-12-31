@@ -10,6 +10,13 @@ export const CONTRACT_LABELS: Record<string, string> = {
   consultant: 'Consultant',
 };
 
+/** Staff list status (canvas HR): label and badge colour. */
+export const EMPLOYMENT_STATUS: Record<'active' | 'probation' | 'left', { label: string; tone: string }> = {
+  active: { label: 'Active', tone: 'b-success' },
+  probation: { label: 'Probation', tone: 'b-warning' },
+  left: { label: 'Left', tone: '' },
+};
+
 export const GENDER_LABELS: Record<string, string> = { female: 'Female', male: 'Male' };
 
 export const MARITAL_LABELS: Record<string, string> = {

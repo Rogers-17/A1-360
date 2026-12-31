@@ -21,7 +21,13 @@ const PATHS = {
   lock: 'M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z',
   signout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
   key: 'M15 7a4 4 0 1 1-3.9 4.9L4 19v2h3v-2h2v-2h2l1.1-1.1A4 4 0 0 1 15 7z',
+  search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16.5 16.5L21 21',
+  more: 'M12 6h.01M12 12h.01M12 18h.01',
+  doc: 'M6 3h9l4 4v14H6z',
 } as const;
+
+/** Icons drawn with a heavier stroke in the canvas (the ⋮ dots). */
+const STROKE: Partial<Record<keyof typeof PATHS, number>> = { more: 3 };
 
 export type IconName = keyof typeof PATHS;
 
@@ -41,7 +47,7 @@ export const MODULE_ICON: Record<string, IconName> = {
 export function Icon({ name, className = 'ico' }: { name: IconName; className?: string }) {
   return (
     <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
-      <path d={PATHS[name]} />
+      <path d={PATHS[name]} strokeWidth={STROKE[name]} />
     </svg>
   );
 }
