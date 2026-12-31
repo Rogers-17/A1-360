@@ -1,14 +1,14 @@
 import Link from 'next/link';
-import type { DayStatus } from '@a1/core/attendance';
 import { can, scopesFor } from '@a1/core/auth';
 import type { DepartmentView, EmployeeFacets, EmployeeRow, RollCall } from '@a1/core/services';
+import { StatusBadge } from '@/components/attendance/StatusChip';
 import { EmployeeDirectory, type DirectoryQuery, type DirectorySort } from '@/components/people/EmployeeDirectory';
 import { LoadError } from '@/components/settings/LoadError';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
 import { Icon } from '@/components/ui/Icon';
 import { PageHead } from '@/components/ui/PageHead';
-import { clock12, STATUS } from '@/lib/attendance-labels';
-import { firstParam, queryString } from '@/lib/format';
+import { clock12 } from '@/lib/attendance-labels';
+import { firstParam, longDate, queryString } from '@/lib/format';
 import { apiGet, getMe } from '@/lib/server-api';
 
 export const metadata = { title: 'Employees — Human Resources' };
@@ -96,17 +96,6 @@ const NONE: Record<(typeof FILTERS)[number]['key'], string> = {
   leave: 'Nobody is on leave.',
 };
 
-const TONE = { '': '', ok: 'b-success', warn: 'b-warning', bad: 'b-danger', info: 'b-info' } as const;
-
-/** The roll-call status badge; "Present" reads "On time" here, as in the canvas. */
-function statusBadge(status: DayStatus) {
-  const s = STATUS[status];
-  return <span className={`badge ${TONE[s.tone]}`}>{status === 'present' ? 'On time' : s.label}</span>;
-}
-
-const longDate = (day: string) =>
-  new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
-
 /** Canvas HR → Attendance: today's figures and who checked in, from the corrected roll-call. */
 async function AttendanceTab({ sp }: { sp: Sp }) {
   const filter = FILTERS.find((f) => f.key === firstParam(sp.status))?.key ?? '';
@@ -181,7 +170,9 @@ async function AttendanceTab({ sp }: { sp: Sp }) {
                     <td>{r.department ?? '—'}</td>
                     <td>{r.firstIn ? clock12(r.firstIn) : '—'}</td>
                     <td>{r.method ?? '—'}</td>
-                    <td>{statusBadge(r.status)}</td>
+                    <td>
+                      <StatusBadge status={r.status} />
+                    </td>
                   </tr>
                 ))}
               </tbody>
