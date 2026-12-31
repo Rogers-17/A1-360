@@ -408,6 +408,8 @@ model Employee {
   qualification   String                 @default("") @db.VarChar(200)
   workExperience  String                 @default("") @db.VarChar(500)
   hrNotes         String                 @default("") @db.VarChar(1000)
+  /// P3d: the staff ID card's QR version. Reissuing a card raises it, so older cards stop working.
+  qrVersion       Int                    @default(1)
   pay             EmployeePay?
   documents       EmployeeDocument[]
   scans           AttendanceScan[]

@@ -4,6 +4,7 @@ import { listQuery, profileInput } from '@a1/core/people';
 import {
   getOwnActivity,
   getOwnProfile,
+  getOwnStaffCard,
   getSecurityInfo,
   photoFile,
   PHOTO_MAX_BYTES,
@@ -52,6 +53,11 @@ export function profileRoutes(deps: AppDeps): Router {
   router.delete('/profile/photo', async (req, res) => {
     await removeOwnPhoto(deps.db, actorOf(req), uploadsDir);
     res.json({ ok: true });
+  });
+
+  router.get('/profile/staff-card', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({ card: await getOwnStaffCard(deps.db, actorOf(req), deps.env.ATTENDANCE_QR_SECRET) });
   });
 
   router.get('/profile/security', async (req, res) => {

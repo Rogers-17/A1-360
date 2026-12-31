@@ -8,3 +8,4 @@ export * from './roles';
 export * from './options';
 export * from './pay';
 export * from './documents';
+export * from './staff-card';

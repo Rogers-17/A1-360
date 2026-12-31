@@ -37,6 +37,8 @@ import {
   updateDepartment,
   updateEmployee,
   updateRole,
+  getStaffCard,
+  reissueStaffCard,
 } from '@a1/core/services';
 import type { AppDeps } from '../deps';
 import { HttpError, notFound } from '../lib/http-error';
@@ -112,6 +114,17 @@ export function peopleRoutes(deps: AppDeps): Router {
     const id = idParam(req);
     await reinstateEmployee(deps.db, actorOf(req), id, parseBody(reasonInput, req.body).reason);
     res.json({ employee: await getEmployee(deps.db, actorOf(req), id) });
+  });
+
+  // Staff ID card (P3d): own card, or manage_attendance_codes (the service answers 404 otherwise).
+  router.get('/employees/:id/staff-card', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({ card: await getStaffCard(deps.db, actorOf(req), idParam(req), deps.env.ATTENDANCE_QR_SECRET) });
+  });
+  router.post('/employees/:id/staff-card/reissue', requirePermission('manage_attendance_codes'), async (req, res) => {
+    const id = idParam(req);
+    await reissueStaffCard(deps.db, actorOf(req), id, parseBody(reasonInput, req.body).reason);
+    res.json({ card: await getStaffCard(deps.db, actorOf(req), id, deps.env.ATTENDANCE_QR_SECRET) });
   });
 
   // Employment terms, pay and documents (P3) ----------------------------------

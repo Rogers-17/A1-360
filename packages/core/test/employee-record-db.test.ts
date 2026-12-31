@@ -19,9 +19,12 @@ import {
   getEmployee,
   getEmployeePay,
   getOwnProfile,
+  getOwnStaffCard,
+  getStaffCard,
   listDocuments,
   permissionMapOf,
   removeDocument,
+  reissueStaffCard,
   updateEmployeeContract,
   updateEmployeePay,
   type PeopleActor,
@@ -220,5 +223,33 @@ describe.skipIf(!url)('the staff record in the database', () => {
     expect(existsSync(path.join(dir, file.key))).toBe(false);
     expect(await readdir(path.join(dir, 'documents'))).toHaveLength(1);
     expect(await db.auditEntry.count({ where: { action: 'employee.document_removed' } })).toBe(1);
+  });
+
+  it('shows each person their own staff card, HR anyone’s, and stops old cards after a reissue', async () => {
+    const SECRET = 'unit-test-secret-0123456789abcdef0123';
+    const hr = await person('[HR 1]', ['hr']);
+    const tech = await person('[Technician 1]', ['employee']);
+    const other = await person('[Technician 2]', ['employee']);
+    const techActor = await actorFor(tech.id);
+    const hrActor = await actorFor(hr.id);
+
+    const own = await getOwnStaffCard(db, techActor, SECRET);
+    expect(own).toMatchObject({ employeeId: tech.employeeId, version: 1, canManage: false });
+    expect(own?.svg).toContain('<svg');
+    expect((await getStaffCard(db, techActor, tech.employeeId, SECRET)).staffId).toBe(own?.staffId);
+    await expect(getStaffCard(db, techActor, other.employeeId, SECRET)).rejects.toMatchObject({ status: 404 });
+    await expect(reissueStaffCard(db, techActor, tech.employeeId, 'Lost it')).rejects.toMatchObject({ status: 404 });
+    expect((await getStaffCard(db, hrActor, tech.employeeId, SECRET)).canManage).toBe(true);
+
+    expect(await reissueStaffCard(db, hrActor, tech.employeeId, 'Card lost on site')).toEqual({ version: 2 });
+    const entry = await db.auditEntry.findFirstOrThrow({ where: { action: 'employee.staff_card_reissued' } });
+    expect(entry).toMatchObject({ actorId: hr.id, targetId: String(tech.employeeId) });
+    expect(entry.details).toMatchObject({ before: { qrVersion: 1 }, after: { qrVersion: 2 }, reason: 'Card lost on site' });
+    const card = await getStaffCard(db, hrActor, tech.employeeId, SECRET);
+    expect(card.version).toBe(2);
+
+    await db.employee.update({ where: { id: other.employeeId }, data: { isActive: false } });
+    expect((await getStaffCard(db, hrActor, other.employeeId, SECRET)).svg).toBeNull();
+    await expect(reissueStaffCard(db, hrActor, other.employeeId, 'Left')).rejects.toMatchObject({ status: 409 });
   });
 });
