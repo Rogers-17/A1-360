@@ -8,6 +8,7 @@ import {
   employeeContract,
   employeeFields,
   employeePay,
+  employmentStatus,
   generateTemporaryPassword,
   normaliseLink,
   profileInput,
@@ -67,6 +68,18 @@ describe('record scopes', () => {
 });
 
 describe('people rules', () => {
+  it('gives the staff list status: left, probation, or active', () => {
+    const today = '2026-12-31';
+    const e = (isActive: boolean, contractType: string, probationEndsOn: string | null) => employmentStatus({ isActive, contractType, probationEndsOn }, today);
+    expect(e(false, 'probation', '2027-03-01')).toBe('left');
+    expect(e(true, 'probation', null)).toBe('probation');
+    // A probation contract stays on probation until HR changes the contract type.
+    expect(e(true, 'probation', '2026-12-01')).toBe('probation');
+    expect(e(true, 'permanent', '2026-12-31')).toBe('probation');
+    expect(e(true, 'permanent', '2026-12-30')).toBe('active');
+    expect(e(true, 'fixed_term', null)).toBe('active');
+  });
+
   it('spots a reporting-line loop at any depth', () => {
     // 3 reports to 2, 2 reports to 1.
     const supervisorOf = new Map<number, number | null>([

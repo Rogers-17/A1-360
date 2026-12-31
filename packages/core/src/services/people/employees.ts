@@ -2,7 +2,7 @@ import { Prisma, type PrismaClient } from '../../generated/prisma/client';
 import { audit, diffFields } from '../../audit';
 import { can, canForAll } from '../../auth/permissions';
 import { employeeTeamFilter, scopeWhere } from '../../auth/scope';
-import { createsSupervisorLoop } from '../../people/rules';
+import { createsSupervisorLoop, employmentStatus, type EmploymentStatus } from '../../people/rules';
 import type { EmployeeContract, EmployeeFields } from '../../people/schemas';
 import { conflict, invalid, notFound } from '../errors';
 import { checkCanClose, type Db, type PeopleActor } from './access';
@@ -18,6 +18,23 @@ export type EmployeeRow = {
   supervisor: { id: number; name: string } | null;
   startDate: string | null;
   isActive: boolean;
+  /** Active, on probation, or left (canvas HR status column). */
+  status: EmploymentStatus;
+};
+
+/** The staff list's filter counts, in the viewer's scope: by status, and by department for the status asked. */
+export type EmployeeFacets = {
+  totals: { active: number; left: number };
+  departments: { id: number; name: string; count: number }[];
+};
+
+export type EmployeeListQuery = {
+  q: string;
+  departmentId?: number;
+  status: 'active' | 'left';
+  sort: 'name' | '-name' | 'department' | '-department';
+  page: number;
+  pageSize: number;
 };
 
 export type EmployeeDetail = EmployeeRow & {
@@ -65,6 +82,8 @@ const rowSelect = {
   jobTitle: true,
   startDate: true,
   isActive: true,
+  contractType: true,
+  probationEndsOn: true,
   user: { select: { name: true, email: true } },
   department: { select: { id: true, name: true } },
   supervisor: { select: { id: true, user: { select: { name: true } } } },
@@ -72,7 +91,7 @@ const rowSelect = {
 
 type RowData = Prisma.EmployeeGetPayload<{ select: typeof rowSelect }>;
 
-const toRow = (e: RowData): EmployeeRow => ({
+const toRow = (e: RowData, today: string): EmployeeRow => ({
   id: e.id,
   userId: e.userId,
   staffId: e.staffId,
@@ -83,24 +102,37 @@ const toRow = (e: RowData): EmployeeRow => ({
   supervisor: e.supervisor ? { id: e.supervisor.id, name: e.supervisor.user.name } : null,
   startDate: fromDate(e.startDate),
   isActive: e.isActive,
+  status: employmentStatus({ isActive: e.isActive, contractType: e.contractType, probationEndsOn: fromDate(e.probationEndsOn) }, today),
 });
+
+const ORDER: Record<EmployeeListQuery['sort'], Prisma.EmployeeOrderByWithRelationInput[]> = {
+  name: [{ user: { name: 'asc' } }, { id: 'asc' }],
+  '-name': [{ user: { name: 'desc' } }, { id: 'desc' }],
+  department: [{ department: { name: 'asc' } }, { user: { name: 'asc' } }, { id: 'asc' }],
+  '-department': [{ department: { name: 'desc' } }, { user: { name: 'asc' } }, { id: 'asc' }],
+};
 
 /** The records this actor reaches with `code`; null when none. */
 function scopeFor(actor: PeopleActor, code: 'view_employees' | 'manage_employees') {
   return scopeWhere<Prisma.EmployeeWhereInput>(actor.permissions, code, { team: employeeTeamFilter(actor.userId) });
 }
 
+/**
+ * The staff list. Page 1 also carries the filter counts (department chips and
+ * the tab total), counted in the same scope and status, ignoring search.
+ */
 export async function listEmployees(
   db: PrismaClient,
   actor: PeopleActor,
-  query: { q: string; departmentId?: number; inactive: boolean; page: number; pageSize: number },
-): Promise<{ rows: EmployeeRow[]; total: number; page: number; pageSize: number }> {
+  query: EmployeeListQuery,
+  now: Date = new Date(),
+): Promise<{ rows: EmployeeRow[]; total: number; page: number; pageSize: number; facets: EmployeeFacets | null }> {
   const scope = scopeFor(actor, 'view_employees');
-  if (!scope) return { rows: [], total: 0, page: query.page, pageSize: query.pageSize };
+  if (!scope) return { rows: [], total: 0, page: query.page, pageSize: query.pageSize, facets: query.page === 1 ? { totals: { active: 0, left: 0 }, departments: [] } : null };
+  const reach: Prisma.EmployeeWhereInput = { AND: [scope, { isActive: query.status === 'active' }] };
   const where: Prisma.EmployeeWhereInput = {
     AND: [
-      scope,
-      query.inactive ? {} : { isActive: true },
+      reach,
       query.departmentId ? { departmentId: query.departmentId } : {},
       query.q
         ? {
@@ -115,17 +147,33 @@ export async function listEmployees(
         : {},
     ],
   };
-  const [total, rows] = await Promise.all([
+  const [total, rows, facets] = await Promise.all([
     db.employee.count({ where }),
     db.employee.findMany({
       where,
       select: rowSelect,
-      orderBy: { user: { name: 'asc' } },
+      orderBy: ORDER[query.sort],
       skip: (query.page - 1) * query.pageSize,
       take: query.pageSize,
     }),
+    query.page === 1 ? employeeFacets(db, scope, reach) : Promise.resolve(null),
   ]);
-  return { rows: rows.map(toRow), total, page: query.page, pageSize: query.pageSize };
+  const today = now.toISOString().slice(0, 10);
+  return { rows: rows.map((r) => toRow(r, today)), total, page: query.page, pageSize: query.pageSize, facets };
+}
+
+async function employeeFacets(db: PrismaClient, scope: Prisma.EmployeeWhereInput, reach: Prisma.EmployeeWhereInput): Promise<EmployeeFacets> {
+  const [statuses, groups] = await Promise.all([
+    db.employee.groupBy({ by: ['isActive'], where: scope, _count: { _all: true } }),
+    db.employee.groupBy({ by: ['departmentId'], where: { AND: [reach, { departmentId: { not: null } }] }, _count: { _all: true } }),
+  ]);
+  const counts = new Map(groups.map((g) => [g.departmentId!, g._count._all]));
+  const departments = counts.size
+    ? await db.department.findMany({ where: { id: { in: [...counts.keys()] } }, select: { id: true, name: true }, orderBy: [{ position: 'asc' }, { name: 'asc' }] })
+    : [];
+  const totals = { active: 0, left: 0 };
+  for (const s of statuses) totals[s.isActive ? 'active' : 'left'] = s._count._all;
+  return { totals, departments: departments.map((d) => ({ id: d.id, name: d.name, count: counts.get(d.id)! })) };
 }
 
 /** One record, looked up WITH the scope: outside it answers 404, like a missing record. */
@@ -159,7 +207,7 @@ export async function getEmployee(db: PrismaClient, actor: PeopleActor, id: numb
   const canManage = can(actor.permissions, 'manage_employees') && !!scopeFor(actor, 'manage_employees');
   const p = e.user.personalProfile;
   return {
-    ...toRow(e),
+    ...toRow(e, new Date().toISOString().slice(0, 10)),
     phone: e.phone,
     photoUpdatedAt: p?.photoKey && p.photoUpdatedAt ? p.photoUpdatedAt.toISOString() : null,
     accountActive: e.user.profile?.isActive ?? false,

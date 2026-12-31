@@ -40,6 +40,22 @@ export function createsSupervisorLoop(
   return false;
 }
 
+export type EmploymentStatus = 'active' | 'probation' | 'left';
+
+/**
+ * The status shown on the staff list (canvas HR: Active, Probation, Left).
+ * On probation: a probation contract (until HR changes the contract type),
+ * or any contract whose probation end date is still ahead (today counts).
+ */
+export function employmentStatus(
+  e: { isActive: boolean; contractType: string; probationEndsOn: string | null },
+  today: string,
+): EmploymentStatus {
+  if (!e.isActive) return 'left';
+  if (e.contractType === 'probation') return 'probation';
+  return e.probationEndsOn && e.probationEndsOn >= today ? 'probation' : 'active';
+}
+
 /** Whole years between a date of birth and a day (both YYYY-MM-DD). */
 export function ageOn(dateOfBirth: string, day: string): number {
   const [by, bm, bd] = dateOfBirth.split('-').map(Number) as [number, number, number];

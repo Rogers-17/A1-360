@@ -284,11 +284,45 @@ describe.skipIf(!url)('people in the database', () => {
       const other = await person('[Technician 2]', ['employee'], { staffId: 'T-2' });
       const actor = await actorFor(lead.id);
 
-      const list = await listEmployees(db, actor, { q: '', inactive: false, page: 1, pageSize: 25 });
+      const list = await listEmployees(db, actor, { q: '', status: 'active', sort: 'name', page: 1, pageSize: 25 });
       expect(list.rows.map((r) => r.staffId)).toEqual(['T-1']);
+      // The counts stay inside the scope too.
+      expect(list.facets?.totals).toEqual({ active: 1, left: 0 });
       expect((await getEmployee(db, actor, mine.employeeId)).staffId).toBe('T-1');
       await expect(getEmployee(db, actor, other.employeeId)).rejects.toMatchObject({ status: 404 });
       await expect(getEmployee(db, actor, lead.employeeId)).rejects.toMatchObject({ status: 404 });
+    });
+
+    it('sorts the list, shows leavers on their own, and counts people by department', async () => {
+      const hr = await person('[HR 1]', ['hr']);
+      const actor = await actorFor(hr.id);
+      const field = await createDepartment(db, actor, { name: 'Field' });
+      const stores = await createDepartment(db, actor, { name: 'Stores' });
+      const a = await person('[Technician A]', ['employee'], { staffId: 'T-A' });
+      const b = await person('[Technician B]', ['employee'], { staffId: 'T-B' });
+      const c = await person('[Storekeeper C]', ['employee'], { staffId: 'S-C' });
+      await db.employee.update({ where: { id: a.employeeId }, data: { departmentId: field.id, contractType: 'probation' } });
+      await db.employee.update({ where: { id: b.employeeId }, data: { departmentId: field.id } });
+      await db.employee.update({ where: { id: c.employeeId }, data: { departmentId: stores.id } });
+      await endEmployment(db, actor, b.employeeId, 'Contract ended', NOW);
+      const query = { q: '', status: 'active' as const, sort: 'name' as const, page: 1, pageSize: 25 };
+
+      const active = await listEmployees(db, actor, query, NOW);
+      expect(active.rows.map((r) => [r.staffId, r.status])).toEqual([
+        ['S-C', 'active'],
+        ['T-A', 'probation'],
+      ]);
+      expect(active.facets?.departments).toEqual([
+        { id: field.id, name: 'Field', count: 1 },
+        { id: stores.id, name: 'Stores', count: 1 },
+      ]);
+      expect((await listEmployees(db, actor, { ...query, sort: '-department' }, NOW)).rows.map((r) => r.staffId)).toEqual(['S-C', 'T-A']);
+
+      const left = await listEmployees(db, actor, { ...query, status: 'left' }, NOW);
+      expect(left.rows.map((r) => [r.staffId, r.status])).toEqual([['T-B', 'left']]);
+      expect(left.facets).toEqual({ totals: { active: 2, left: 1 }, departments: [{ id: field.id, name: 'Field', count: 1 }] });
+      // Later pages skip the counts.
+      expect((await listEmployees(db, actor, { ...query, page: 2 }, NOW)).facets).toBeNull();
     });
 
     it('refuses a second spelling of a department', async () => {

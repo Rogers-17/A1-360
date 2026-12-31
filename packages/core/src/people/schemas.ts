@@ -75,10 +75,9 @@ export const newEmployeeFields = employeeFields.omit({ staffId: true });
 
 export const employeeListQuery = listQuery.extend({
   departmentId: z.coerce.number().int().positive().optional(),
-  inactive: z
-    .enum(['0', '1'])
-    .default('0')
-    .transform((v) => v === '1'),
+  /** "left": only people whose employment has ended. */
+  status: z.enum(['active', 'left']).default('active'),
+  sort: z.enum(['name', '-name', 'department', '-department']).default('name'),
 });
 
 // Accounts ---------------------------------------------------------------
