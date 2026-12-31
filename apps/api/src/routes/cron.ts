@@ -1,8 +1,10 @@
 import { timingSafeEqual } from 'node:crypto';
 import { Router, type RequestHandler } from 'express';
 import { databaseIsUp } from '@a1/core/db';
+import { planAbsenceEmails, recordAbsenceEmails } from '@a1/core/services';
 import type { AppDeps } from '../deps';
 import { unauthorized } from '../lib/http-error';
+import { absenceMail } from '../lib/mail';
 
 /** Constant-time compare of the x-a1-cron-secret header. The secret is never logged. */
 export function secretMatches(given: string | undefined, expected: string): boolean {
@@ -19,7 +21,7 @@ export function requireCronSecret(expected: string): RequestHandler {
 
 /**
  * Jobs that hPanel cron calls (Hostinger has no always-on workers). Each one
- * is a GET with the x-a1-cron-secret header. P0 has only the health check.
+ * is a GET with the x-a1-cron-secret header.
  */
 export function cronRoutes(deps: AppDeps): Router {
   const router = Router();
@@ -28,6 +30,28 @@ export function cronRoutes(deps: AppDeps): Router {
   router.get('/health', async (_req, res) => {
     const up = await databaseIsUp(deps.db);
     res.status(up ? 200 : 503).json({ ok: up, db: up ? 'up' : 'down', at: deps.now().toISOString() });
+  });
+
+  /**
+   * P3: the daily "not checked in" email. Safe to call every few minutes: it
+   * sends nothing until the time set in Settings → Policy, and only once a day.
+   */
+  router.get('/attendance-absent', async (_req, res) => {
+    const plan = await planAbsenceEmails(deps.db, deps.now());
+    if (!plan.send) return res.json({ sent: 0, reason: plan.reason });
+    let sent = 0;
+    let failed = 0;
+    for (const list of plan.lists) {
+      try {
+        await deps.sendMail(absenceMail({ ...list, day: plan.day, appUrl: deps.env.APP_URL }));
+        sent++;
+      } catch (error) {
+        failed++;
+        console.error('[cron] absence email failed', (error as Error).message);
+      }
+    }
+    await recordAbsenceEmails(deps.db, plan.day, sent, failed, plan.absent);
+    res.json({ sent, failed, absent: plan.absent });
   });
 
   return router;

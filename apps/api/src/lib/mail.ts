@@ -56,3 +56,23 @@ export function accountCreatedMail(input: {
     ].join('\n'),
   };
 }
+
+/** The daily list of people who have not checked in (attendance_absence_email_at). */
+export function absenceMail(input: { to: string; name: string; day: string; people: { name: string; staffId: string }[]; appUrl: string }): MailMessage {
+  return {
+    to: input.to,
+    subject: `Not checked in yet today (${input.day}): ${input.people.length}`,
+    text: [
+      `Hello ${input.name},`,
+      '',
+      `These people had not checked in by now today, ${input.day}, and have no holiday or leave recorded:`,
+      '',
+      ...input.people.map((p) => `- ${p.name} (${p.staffId})`),
+      '',
+      'If someone is on leave, working off-site or forgot to scan, record it as a correction:',
+      `${input.appUrl.replace(/\/+$/, '')}/hr/attendance`,
+      '',
+      'This email is sent once a day on working days. HR or the CEO can change the time or switch it off in Settings → Policy.',
+    ].join('\n'),
+  };
+}

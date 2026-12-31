@@ -6,6 +6,7 @@ import type { AppDeps } from './deps';
 import { notFound } from './lib/http-error';
 import { errorHandler, notFoundHandler } from './middleware/errors';
 import { requireSameOrigin } from './middleware/origin';
+import { attendanceRoutes, doorRoutes } from './routes/attendance';
 import { auditRoutes } from './routes/audit';
 import { authRoutes } from './routes/auth';
 import { cronRoutes } from './routes/cron';
@@ -45,6 +46,9 @@ export function createApp(deps: AppDeps): Express {
   app.use('/api/v1/audit', auditRoutes(deps));
   app.use('/api/v1/settings', settingsRoutes(deps));
   app.use('/api/v1/users', usersRoutes(deps));
+  app.use('/api/v1/door', doorRoutes(deps));
+  // Before peopleRoutes, so /employees/:id/attendance is handled here with one session check.
+  app.use('/api/v1', attendanceRoutes(deps));
   app.use('/api/v1', profileRoutes(deps));
   app.use('/api/v1', peopleRoutes(deps));
 
