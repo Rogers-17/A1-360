@@ -66,7 +66,7 @@ export function CorrectionQueue({ corrections, status }: Props) {
                 <Link href={`/hr/employees/${c.employee.id}?tab=attendance&month=${c.day.slice(0, 7)}&day=${c.day}`} className="font-semibold">
                   {c.employee.name}
                 </Link>
-                <span className="badge mono">{c.employee.staffId}</span>
+                <span className="badge no-dot mono">{c.employee.staffId}</span>
                 {c.status === 'approved' && <span className="chip ok">Approved</span>}
                 {c.status === 'rejected' && <span className="chip bad">Rejected</span>}
               </span>

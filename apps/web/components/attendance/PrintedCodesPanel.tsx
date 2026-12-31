@@ -99,7 +99,7 @@ export function PrintedCodesPanel({ codes, today }: { codes: PrintedCodeView[]; 
               <span className="flex min-w-0 flex-1 flex-col gap-0.5" style={{ flexBasis: 220 }}>
                 <span className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{c.place}</span>
-                  <span className="badge">v{c.version}</span>
+                  <span className="badge no-dot">v{c.version}</span>
                   <span className={STATUS_CHIP[c.status]}>{STATUS_LABEL[c.status]}</span>
                 </span>
                 <span className="text-xs text-ink-3">

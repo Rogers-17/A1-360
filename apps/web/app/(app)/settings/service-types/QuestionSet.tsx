@@ -112,7 +112,7 @@ export function QuestionSet({ serviceType }: { serviceType: ServiceTypeDetail })
                     {q.choices.length > 0 && <span className="block text-[13px] text-ink-3">Options: {q.choices.join(' · ')}</span>}
                   </td>
                   <td className="text-[13px]">{ANSWER_TYPE_LABELS[q.answerType]}</td>
-                  <td>{q.respondent === 'CLIENT' ? <span className="badge b-brand">Client</span> : <span className="badge">Technician</span>}</td>
+                  <td>{q.respondent === 'CLIENT' ? <span className="badge b-brand no-dot">Client</span> : <span className="badge no-dot">Technician</span>}</td>
                   <td>{q.isRequired ? 'Yes' : <span className="text-ink-3">No</span>}</td>
                   <td className="text-right">
                     {/* Nothing about a retired question can be moved or retired again. */}

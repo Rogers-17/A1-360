@@ -91,8 +91,8 @@ export function UserEditor({ user, roles, canViewEmployee }: { user: UserDetail;
             </h2>
             <span className="flex flex-wrap gap-1.5">
               {user.isActive ? <span className="badge b-success">Active</span> : <span className="badge">Deactivated</span>}
-              {user.isAdministrator && <span className="badge b-brand">Administrator</span>}
-              {user.isSelf && <span className="badge">You</span>}
+              {user.isAdministrator && <span className="badge b-brand no-dot">Administrator</span>}
+              {user.isSelf && <span className="badge no-dot">You</span>}
               {user.isActive && user.mustChangePassword && <span className="badge b-warning">Must choose a password</span>}
             </span>
           </div>

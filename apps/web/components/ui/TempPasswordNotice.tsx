@@ -22,7 +22,7 @@ export function TempPasswordNotice({ name, password }: { name: string; password:
         Temporary password for <strong>{name}</strong>. Give it to them in person or by phone. It is shown only now, and
         they choose their own password the first time they sign in.
       </p>
-      <div className="pw">
+      <div className="temp-pw">
         <span className="mono flex-1">{password}</span>
         <button type="button" className="btn btn-outline btn-sm" onClick={copy}>
           {copied ? 'Copied' : 'Copy'}

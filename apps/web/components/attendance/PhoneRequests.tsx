@@ -40,7 +40,7 @@ export function PhoneRequests({ requests }: { requests: CodesOverview['phoneRequ
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="font-medium">
                 {r.name}
-                {r.staffId && <span className="badge mono ml-2">{r.staffId}</span>}
+                {r.staffId && <span className="badge no-dot mono ml-2">{r.staffId}</span>}
               </span>
               <span className="text-xs text-ink-3">Asked {formatDateTime(r.createdAt)}</span>
               {error?.id === r.id && (
