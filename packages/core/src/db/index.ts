@@ -6,8 +6,12 @@ export { PrismaClient } from '../generated/prisma/client';
 export type * from '../generated/prisma/client';
 export { poolConfigFromUrl } from './connection';
 
+// Text protocol: values are sent inside the SQL text, like the rest of it.
+// Prisma writes searches as LIKE CONCAT(?, '%'); sent as a separate (binary)
+// parameter, the value took a different collation from '%' on Hostinger's
+// server and every search failed with "Illegal mix of collations".
 export function createPrisma(databaseUrl: string): PrismaClient {
-  return new PrismaClient({ adapter: new PrismaMariaDb(poolConfigFromUrl(databaseUrl)) });
+  return new PrismaClient({ adapter: new PrismaMariaDb(poolConfigFromUrl(databaseUrl), { useTextProtocol: true }) });
 }
 
 // One client per process. Next.js and tsx reload modules in development, so
