@@ -6,6 +6,7 @@ import {
   checkDateOfBirth,
   createsSupervisorLoop,
   employeeContract,
+  employeeFields,
   employeePay,
   generateTemporaryPassword,
   normaliseLink,
@@ -117,11 +118,13 @@ describe('people input schemas', () => {
     expect(parsed).toMatchObject({ name: '[Technician 3]', email: 'tech3@example.test', roleIds: [2, 3], employee: null });
   });
 
-  it('needs a staff ID on an employee block, and real calendar dates', () => {
+  it('leaves the staff ID of a new record to the server, needs one when editing, and checks calendar dates', () => {
     const result = accountCreate.safeParse({ name: 'x', email: 'x@example.test', roleIds: [1], employee: { staffId: '', startDate: '2026-02-30' } });
     expect(result.success).toBe(false);
-    const paths = result.error!.issues.map((i) => i.path.join('.'));
-    expect(paths).toEqual(expect.arrayContaining(['employee.staffId', 'employee.startDate']));
+    expect(result.error!.issues.map((i) => i.path.join('.'))).toEqual(['employee.startDate']);
+    const created = accountCreate.parse({ name: 'x', email: 'x@example.test', roleIds: [1], employee: { staffId: 'typed' } });
+    expect(created.employee).not.toHaveProperty('staffId');
+    expect(employeeFields.safeParse({ staffId: '' }).success).toBe(false);
   });
 
   it('refuses unknown permission codes and the same code twice', () => {

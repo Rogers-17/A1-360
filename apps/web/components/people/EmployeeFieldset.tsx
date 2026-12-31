@@ -15,9 +15,9 @@ export type EmployeeValues = {
 
 export const emptyEmployee: EmployeeValues = { staffId: '', jobTitle: '', departmentId: '', supervisorId: '', phone: '', startDate: '' };
 
-/** What the API expects for an employee block. */
-export const employeePayload = (v: EmployeeValues) => ({
-  staffId: v.staffId,
+/** What the API expects for an employee block. A new record leaves the staff ID out: the server gives it. */
+export const employeePayload = (v: EmployeeValues, isNew = false) => ({
+  ...(isNew ? {} : { staffId: v.staffId }),
   jobTitle: v.jobTitle,
   departmentId: v.departmentId ? Number(v.departmentId) : null,
   supervisorId: v.supervisorId ? Number(v.supervisorId) : null,
@@ -36,10 +36,12 @@ type Props = {
   selfId?: number;
   /** A department or supervisor no longer offered, still shown while it is the current value. */
   current?: { department?: { id: number; name: string } | null; supervisor?: { id: number; name: string } | null };
+  /** A new record: the staff ID is given automatically, so there is nothing to type. */
+  isNew?: boolean;
 };
 
 /** Staff ID, job, department, supervisor, phone and start date: the staff-register fields. */
-export function EmployeeFieldset({ values, onChange, errors, prefix = '', options, selfId, current }: Props) {
+export function EmployeeFieldset({ values, onChange, errors, prefix = '', options, selfId, current, isNew = false }: Props) {
   const set = (key: keyof EmployeeValues) => (value: string) => onChange({ ...values, [key]: value });
   const err = (key: string) => errors[`${prefix}${key}`];
   const departments = [...options.departments];
@@ -51,7 +53,24 @@ export function EmployeeFieldset({ values, onChange, errors, prefix = '', option
 
   return (
     <div className="fgrid">
-      <TextField name={`${prefix}staffId`} label="Staff ID (required)" value={values.staffId} onChange={set('staffId')} error={err('staffId')} maxLength={30} placeholder="A1-0042" autoComplete="off" />
+      {isNew ? (
+        <div className="field">
+          <span className="t-label">Staff ID</span>
+          <span className="flex min-h-10 items-center text-sm text-ink-2">Given automatically when you save (A1-001, A1-002, …).</span>
+          <span className="hint">The format is set in Settings → Numbering.</span>
+        </div>
+      ) : (
+        <TextField
+          name={`${prefix}staffId`}
+          label="Staff ID (required)"
+          value={values.staffId}
+          onChange={set('staffId')}
+          error={err('staffId')}
+          maxLength={30}
+          autoComplete="off"
+          hint="Given automatically on onboarding. Change it only to correct a mistake."
+        />
+      )}
       <TextField name={`${prefix}jobTitle`} label="Job title" value={values.jobTitle} onChange={set('jobTitle')} error={err('jobTitle')} maxLength={120} placeholder="Field technician" />
       <Field name={`${prefix}departmentId`} label="Department" error={err('departmentId')}>
         {(a11y) => (

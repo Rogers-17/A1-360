@@ -10,7 +10,7 @@ import { postJson, type FieldErrors } from '@/lib/client-api';
 import { EmployeeFieldset, emptyEmployee, employeePayload, type EmployeeValues } from './EmployeeFieldset';
 import { RolePicker } from './RolePicker';
 
-type Created = { user: { id: string; name: string; email: string; employeeId: number | null }; temporaryPassword: string };
+type Created = { user: { id: string; name: string; email: string; employeeId: number | null; staffId: string | null }; temporaryPassword: string };
 
 type Props = {
   options: PeopleOptions;
@@ -42,7 +42,6 @@ export function AccountForm({ options, mode, backHref }: Props) {
     if (!name.trim()) local.name = 'Enter the person’s full name.';
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) local.email = 'Enter a valid email address.';
     if (roleIds.length === 0) local.roleIds = 'Give the person at least one role.';
-    if (withEmployee && !employee.staffId.trim()) local['employee.staffId'] = 'A staff ID is what the register is keyed on, so somebody on it needs one.';
     setErrors(local);
     if (Object.keys(local).length > 0) return;
 
@@ -51,7 +50,7 @@ export function AccountForm({ options, mode, backHref }: Props) {
       name,
       email,
       roleIds,
-      employee: withEmployee ? employeePayload(employee) : null,
+      employee: withEmployee ? employeePayload(employee, true) : null,
     });
     setBusy(false);
     if (!result.ok) {
@@ -74,6 +73,11 @@ export function AccountForm({ options, mode, backHref }: Props) {
           </h2>
         </div>
         <div className="flex flex-col gap-4 p-5">
+          {created.user.staffId && (
+            <p className="text-sm">
+              Staff ID: <strong className="mono">{created.user.staffId}</strong>
+            </p>
+          )}
           <TempPasswordNotice name={created.user.name} password={created.temporaryPassword} />
           <p className="text-sm text-ink-3">
             {created.user.email} also gets an email saying the account is ready. The email never contains the password.
@@ -141,7 +145,7 @@ export function AccountForm({ options, mode, backHref }: Props) {
               <span>This person is an employee: add them to the staff register</span>
             </label>
           )}
-          {withEmployee && <EmployeeFieldset values={employee} onChange={setEmployee} errors={errors} prefix="employee." options={options} />}
+          {withEmployee && <EmployeeFieldset values={employee} onChange={setEmployee} errors={errors} prefix="employee." options={options} isNew />}
         </div>
       </div>
       <div className="dialog-foot">

@@ -88,7 +88,7 @@ export function peopleRoutes(deps: AppDeps): Router {
     const input = parseBody(accountCreate, req.body);
     if (!input.employee) {
       throw new HttpError(400, 'invalid_input', 'Please check the highlighted fields.', {
-        'employee.staffId': 'A staff ID is what the register is keyed on, so somebody on it needs one.',
+        employee: 'Fill in the staff-register details.',
       });
     }
     const account = await createAccount(deps.db, actorOf(req), input);

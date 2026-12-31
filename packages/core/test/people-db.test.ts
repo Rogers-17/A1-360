@@ -83,6 +83,12 @@ describe.skipIf(!url)('people in the database', () => {
     await db.auditEntry.deleteMany({});
     await db.employee.deleteMany({});
     await db.department.deleteMany({});
+    // Staff IDs come from the staff number sequence (Settings → Numbering), starting again for each test.
+    await db.numberSequence.upsert({
+      where: { key: 'staff' },
+      create: { key: 'staff', label: 'Staff ID', prefix: 'A1', digits: 3 },
+      update: { prefix: 'A1', digits: 3, includeYear: false, resetsYearly: false, lastNumber: 0 },
+    });
     await db.user.deleteMany({});
     await db.role.deleteMany({ where: { key: null } });
     await db.role.update({ where: { key: 'admin' }, data: { name: 'Admin' } });
@@ -160,7 +166,7 @@ describe.skipIf(!url)('people in the database', () => {
           name: '[Technician 3]',
           email: 'tech3@people.test',
           roleIds: [await roleId('technician')],
-          employee: { staffId: 'T-003', jobTitle: 'Technician', startDate: '2026-12-01' },
+          employee: { jobTitle: 'Technician', startDate: '2026-12-01' },
         }),
       );
       expect(created.temporaryPassword).toHaveLength(12);
@@ -170,7 +176,8 @@ describe.skipIf(!url)('people in the database', () => {
       });
       expect(user.profile).toMatchObject({ isActive: true, mustChangePassword: true });
       expect(user.roles).toHaveLength(1);
-      expect(user.employee).toMatchObject({ staffId: 'T-003', isActive: true });
+      expect(user.employee).toMatchObject({ staffId: 'A1-001', isActive: true });
+      expect(created.staffId).toBe('A1-001');
       expect(user.accounts[0]?.providerId).toBe('credential');
       expect(user.accounts[0]?.password).not.toContain(created.temporaryPassword);
 
@@ -186,22 +193,24 @@ describe.skipIf(!url)('people in the database', () => {
         createAccount(
           db,
           await actorFor(hr.id),
-          accountCreate.parse({ name: '[Someone]', email: 'someone@people.test', roleIds: [await roleId('admin')], employee: { staffId: 'S-1' } }),
+          accountCreate.parse({ name: '[Someone]', email: 'someone@people.test', roleIds: [await roleId('admin')], employee: {} }),
         ),
       ).rejects.toMatchObject({ fields: { roleIds: expect.stringContaining("cannot assign 'Admin'") } });
       expect(await db.user.count()).toBe(users);
-      expect(await db.employee.count({ where: { staffId: 'S-1' } })).toBe(0);
+      expect(await db.employee.count({ where: { staffId: { startsWith: 'A1-' } } })).toBe(0);
     });
 
-    it('refuses a staff ID already on the register, whatever its case', async () => {
-      const hr = await person('[HR 1]', ['hr'], { staffId: 'A1-0001' });
-      await expect(
-        createAccount(
-          db,
-          await actorFor(hr.id),
-          accountCreate.parse({ name: '[Someone]', email: 'someone@people.test', roleIds: [await roleId('employee')], employee: { staffId: 'a1-0001' } }),
-        ),
-      ).rejects.toMatchObject({ fields: { 'employee.staffId': expect.any(String) } });
+    it('gives staff IDs in order, skipping any typed by hand, and never the same one twice', async () => {
+      const hr = await person('[HR 1]', ['hr'], { staffId: 'A1-001' });
+      await person('[Old 1]', ['employee'], { staffId: 'A1-002' });
+      const actor = await actorFor(hr.id);
+      const employeeRole = await roleId('employee');
+      const open = (n: number) =>
+        createAccount(db, actor, accountCreate.parse({ name: `[Someone ${n}]`, email: `someone${n}@people.test`, roleIds: [employeeRole], employee: { staffId: 'X-9' } }));
+      const made = await Promise.all([open(1), open(2), open(3)]);
+      expect(made.map((m) => m.staffId).sort()).toEqual(['A1-003', 'A1-004', 'A1-005']);
+      // A staff ID sent by the form is ignored: the server gives it.
+      expect(await db.employee.count({ where: { staffId: 'X-9' } })).toBe(0);
     });
   });
 

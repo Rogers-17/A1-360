@@ -18,6 +18,7 @@ import {
   type Db,
   type PeopleActor,
 } from './access';
+import { drawStaffId } from '../settings/numbering';
 import { checkEmployeeLinks, toDate } from './employees';
 
 export type UserRow = {
@@ -158,17 +159,13 @@ export async function createAccount(db: PrismaClient, actor: PeopleActor, input:
   if (await db.user.findUnique({ where: { email: input.email }, select: { id: true } })) {
     throw invalid({ email: ACCOUNT_EXISTS });
   }
-  if (input.employee) {
-    if (await db.employee.findUnique({ where: { staffId: input.employee.staffId }, select: { id: true } })) {
-      throw invalid({ 'employee.staffId': STAFF_ID_TAKEN });
-    }
-    await checkEmployeeLinks(db, null, input.employee, null, 'employee.');
-  }
+  if (input.employee) await checkEmployeeLinks(db, null, input.employee, null, 'employee.');
 
   const temporaryPassword = generateTemporaryPassword();
   const passwordHash = await hashPassword(temporaryPassword);
   const userId = randomUUID();
   let employeeId: number | null = null;
+  let staffId: string | null = null;
 
   try {
     await db.$transaction(async (tx) => {
@@ -180,10 +177,11 @@ export async function createAccount(db: PrismaClient, actor: PeopleActor, input:
       await tx.userRole.createMany({ data: input.roleIds.map((roleId) => ({ userId, roleId })) });
       if (input.employee) {
         const e = input.employee;
+        staffId = await drawStaffId(tx);
         const created = await tx.employee.create({
           data: {
             userId,
-            staffId: e.staffId,
+            staffId,
             jobTitle: e.jobTitle,
             departmentId: e.departmentId,
             phone: e.phone,
@@ -217,14 +215,14 @@ export async function createAccount(db: PrismaClient, actor: PeopleActor, input:
   for (const name of roleNames) {
     await audit(db, { ...meta, action: 'role.granted', targetType: 'user', targetId: userId, summary: `Gave ${input.name} the ${name} role` });
   }
-  if (input.employee && employeeId) {
+  if (input.employee && employeeId && staffId) {
     await audit(db, {
       ...meta,
       action: 'employee.onboarded',
       targetType: 'employee',
       targetId: String(employeeId),
-      summary: `Added ${input.name} to the staff register as ${input.employee.staffId}`,
-      details: { after: { staffId: input.employee.staffId, email: input.email, roles: roleNames } },
+      summary: `Added ${input.name} to the staff register as ${staffId}`,
+      details: { after: { staffId, email: input.email, roles: roleNames } },
     });
   }
   return {
@@ -232,7 +230,7 @@ export async function createAccount(db: PrismaClient, actor: PeopleActor, input:
     name: input.name,
     email: input.email,
     roleNames,
-    staffId: input.employee?.staffId ?? null,
+    staffId,
     employeeId,
     temporaryPassword,
   };

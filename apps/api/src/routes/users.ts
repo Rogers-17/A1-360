@@ -36,7 +36,7 @@ export async function sendAccountCreated(deps: AppDeps, account: NewAccount, cre
 
 /** The shape every "account created" answer has. The password is in this response only. */
 export const createdBody = (account: NewAccount) => ({
-  user: { id: account.userId, name: account.name, email: account.email, employeeId: account.employeeId },
+  user: { id: account.userId, name: account.name, email: account.email, employeeId: account.employeeId, staffId: account.staffId },
   temporaryPassword: account.temporaryPassword,
 });
 

@@ -96,7 +96,7 @@ describe('people routes', () => {
       .set('origin', env.APP_URL)
       .send({ name: '[Technician 3]', email: 'tech3@example.test', roleIds: [1] });
     expect(onboard.status).toBe(400);
-    expect(onboard.body.error.fields).toHaveProperty(['employee.staffId']);
+    expect(onboard.body.error.fields).toHaveProperty(['employee']);
   });
 
   it('refuse a photo over 8 MB with 413', async () => {

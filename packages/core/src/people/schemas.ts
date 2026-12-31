@@ -70,6 +70,9 @@ export const employeeFields = z.object({
 });
 export type EmployeeFields = z.infer<typeof employeeFields>;
 
+/** A new staff-register record: the staff ID is given by the server (Settings → Numbering). */
+export const newEmployeeFields = employeeFields.omit({ staffId: true });
+
 export const employeeListQuery = listQuery.extend({
   departmentId: z.coerce.number().int().positive().optional(),
   inactive: z
@@ -91,7 +94,7 @@ export const accountCreate = z.object({
   name: requiredText(191, 'Enter the person’s full name.'),
   email,
   roleIds,
-  employee: employeeFields.nullable().default(null),
+  employee: newEmployeeFields.nullable().default(null),
 });
 export type AccountCreate = z.infer<typeof accountCreate>;
 
