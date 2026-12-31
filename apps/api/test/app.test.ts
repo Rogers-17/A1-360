@@ -2,18 +2,19 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import type { PrismaClient } from '@a1/core/db';
 import { parseEnv } from '@a1/core/env';
-import { createApp, type AppOptions } from '../src/app';
+import { createApp, trustProxySetting, type AppOptions } from '../src/app';
 import type { Auth } from '../src/auth';
 import type { AppDeps } from '../src/deps';
 import { secretMatches } from '../src/routes/cron';
 
-const env = parseEnv({
+const envSource = {
   DATABASE_URL: 'mysql://u:p@127.0.0.1:3306/a1360_test',
   BETTER_AUTH_SECRET: 'x'.repeat(32),
   CRON_SECRET: 'cron-secret-for-tests-only-123',
   ATTENDANCE_QR_SECRET: 'qr-secret-for-tests-only-0123456789abcdef',
   APP_URL: 'http://localhost:3360',
-});
+};
+const env = parseEnv(envSource);
 
 /** An app with no database: just enough fakes for the routes under test. */
 function testApp(options: { dbUp?: boolean; web?: AppOptions['web'] } = {}) {
@@ -91,6 +92,21 @@ describe('API basics', () => {
     const res = await request(testApp()).get('/api/v1/nothing-here');
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: { code: 'not_found', message: 'Not found.' } });
+  });
+});
+
+describe('TRUST_PROXY', () => {
+  it('turns true, false and hop counts into what Express expects, and keeps address lists', () => {
+    expect(trustProxySetting('true')).toBe(true);
+    expect(trustProxySetting(' TRUE ')).toBe(true);
+    expect(trustProxySetting('false')).toBe(false);
+    expect(trustProxySetting('1')).toBe(1);
+    expect(trustProxySetting('loopback, linklocal, uniquelocal')).toBe('loopback, linklocal, uniquelocal');
+  });
+
+  it('starts with TRUST_PROXY=true, as the Hostinger guide sets it', async () => {
+    const app = createApp({ env: parseEnv({ ...envSource, TRUST_PROXY: 'true' }), db: {} as PrismaClient, auth: {} as Auth, sendMail: async () => {}, now: () => new Date() });
+    expect((await request(app).get('/api/v1/health')).body).toEqual({ ok: true });
   });
 });
 

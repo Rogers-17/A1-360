@@ -27,14 +27,14 @@ export async function boot(label: string, prepare: (ctx: BootContext) => AppOpti
     };
     const server = createServer((req, res) => handler(req, res));
     server.listen(port, () => {
-      console.log('[%s] A1 360 listening on http://localhost:%d (%s)', label, port, config.NODE_ENV);
+      console.log(`[${label}] A1 360 listening on http://localhost:${port} (${config.NODE_ENV})`);
     });
     const options = await prepare({ port, db, env: config });
     handler = createApp({ env: config, db, auth: createAuth(db, config), sendMail: createMailer(config), now: () => new Date() }, options);
-    console.log('[%s] ready', label);
+    console.log(`[${label}] ready`);
 
     const stop = (signal: string) => {
-      console.log('[%s] %s received, closing', label, signal);
+      console.log(`[${label}] ${signal} received, closing`);
       server.close(() => {
         void db.$disconnect().finally(() => process.exit(0));
       });

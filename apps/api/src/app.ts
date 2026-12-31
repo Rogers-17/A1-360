@@ -22,6 +22,18 @@ export type AppOptions = {
   web?: (req: IncomingMessage, res: ServerResponse) => void;
 };
 
+/**
+ * TRUST_PROXY arrives as text. Express reads text as a list of addresses, so
+ * "true"/"false" and a hop count ("1") must become a boolean or a number.
+ */
+export function trustProxySetting(value: string): boolean | number | string {
+  const v = value.trim().toLowerCase();
+  if (v === 'true') return true;
+  if (v === 'false') return false;
+  if (/^\d+$/.test(v)) return Number(v);
+  return value;
+}
+
 export function createApp(deps: AppDeps, options: AppOptions = {}): Express {
   const app = express();
   // requirePermission reads these to write access.refused audit entries.
@@ -29,7 +41,7 @@ export function createApp(deps: AppDeps, options: AppOptions = {}): Express {
   app.disable('x-powered-by');
   // Requests reach us through Hostinger's proxy, and the Next.js rewrite when the apps run apart.
   // TRUST_PROXY says which of them may report the client IP (audit log only).
-  app.set('trust proxy', deps.env.TRUST_PROXY);
+  app.set('trust proxy', trustProxySetting(deps.env.TRUST_PROXY));
 
   // One app on one address: pages go to Next.js before helmet, whose headers
   // are for the API's JSON answers. Anything under /api/ stays with Express.
