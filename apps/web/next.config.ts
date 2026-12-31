@@ -19,6 +19,9 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [{ source: '/api/:path*', destination: `${apiUrl}/api/:path*` }];
   },
+  // Hostinger's build sandbox blocks the loopback connection Turbopack's
+  // child processes use for the Tailwind loader; worker threads need none.
+  experimental: { turbopackPluginRuntimeStrategy: 'workerThreads' },
   turbopack: {
     rules: {
       '*.css': {
