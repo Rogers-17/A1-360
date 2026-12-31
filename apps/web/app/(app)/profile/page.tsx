@@ -1,6 +1,7 @@
 import Link from 'next/link';
-import type { ActivityEntry, DocumentAccess, DocumentView, OwnProfile, SecurityInfo } from '@a1/core/services';
+import type { ActivityEntry, DocumentAccess, DocumentView, OwnProfile, SecurityInfo, StaffCardView } from '@a1/core/services';
 import { DocumentsPanel } from '@/components/people/DocumentsPanel';
+import { IdentityCard } from '@/components/people/IdentityCard';
 import { PhotoUploader } from '@/components/people/PhotoUploader';
 import { ProfileForm } from '@/components/people/ProfileForm';
 import { LoadError } from '@/components/settings/LoadError';
@@ -50,10 +51,11 @@ export default async function ProfilePage({ searchParams }: PageProps<'/profile'
 }
 
 async function Details({ userId }: { userId: string }) {
-  const result = await apiGet<{ profile: OwnProfile }>('/api/v1/profile');
+  const [result, card] = await Promise.all([apiGet<{ profile: OwnProfile }>('/api/v1/profile'), apiGet<{ card: StaffCardView | null }>('/api/v1/profile/staff-card')]);
   if (!result.ok) return <LoadError status={result.status} body={result.body} />;
   const p = result.data.profile;
-  return (
+  const ownCard = card.ok ? card.data.card : null;
+  const sections = (
     <>
       <section className="card flex flex-wrap items-center gap-5 p-5" aria-label="Photo">
         <PhotoUploader userId={userId} name={p.name} photoUpdatedAt={p.photo?.updatedAt ?? null} />
@@ -121,6 +123,35 @@ async function Details({ userId }: { userId: string }) {
       )}
       <ProfileForm key={JSON.stringify(p.details)} details={p.details} />
     </>
+  );
+  if (!p.employee) return sections;
+  // The same identity card as the staff record, with my own QR code to print.
+  return (
+    <div className="profile-grid">
+      <IdentityCard
+        heading="h2"
+        userId={userId}
+        name={p.name}
+        photoUpdatedAt={p.photo?.updatedAt ?? null}
+        rows={[
+          ['Staff ID', <span key="id" className="mono">{p.employee.staffId}</span>],
+          ['Role', roleLabel(p.roles)],
+          ['Job title', p.employee.jobTitle || '—'],
+          ['Department', p.employee.department ?? '—'],
+          ['Contract type', CONTRACT_LABELS[p.employee.contractType] ?? p.employee.contractType],
+          ['Date joined', formatDate(p.employee.startDate)],
+        ]}
+        card={ownCard}
+        footer={
+          ownCard?.svg && (
+            <Link href="/profile/card" className="btn btn-outline btn-sm">
+              Print my ID card
+            </Link>
+          )
+        }
+      />
+      <div className="stack">{sections}</div>
+    </div>
   );
 }
 
