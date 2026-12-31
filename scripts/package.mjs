@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // Top-level paths that belong in the upload. Everything else stays behind.
-const INCLUDE = ['package.json', 'package-lock.json', '.npmrc', 'tsconfig.base.json', 'apps', 'packages'];
+const INCLUDE = ['package.json', 'package-lock.json', '.npmrc', 'tsconfig.base.json', 'scripts/build.mjs', 'apps', 'packages'];
 
 // Never packed, at any depth.
 const SKIP_DIRS = new Set(['node_modules', '.next', 'dist', 'out', 'generated', 'coverage', 'test', '.turbo', 'uploads', '.uploads']);

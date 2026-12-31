@@ -257,4 +257,4 @@ Canvas screens for these exist, but don't build them yet.
 - Roles: start with Palm Nova's 9 roles. Sales officer and Storekeeper come in later phases.
 - Approval limits (draft: over US$5,000 goes to the CEO), the late rule and the leave entitlements need the CEO's written OK.
 - File storage for documents (photos went to the Hostinger disk in P2).
-- Domains: web `360.a1lib.com`, API `api.a1lib.com` (later `portal.a1lib.com`). DNS changes need approval.
+- Domains: one app at `360.a1lib.com`, with the API under `/api` (later `portal.a1lib.com`). DNS changes need approval.

@@ -65,4 +65,4 @@ Staff photos and staff documents are stored in `UPLOADS_DIR` (locally `apps/api/
 
 Attendance: staff check in by scanning the door screen (`/door` on a paired tablet) or a printed code with their phone's camera. Door codes are signed with `ATTENDANCE_QR_SECRET`. To try it locally, add a screen in HR → Check-in codes, open its pairing link in another browser window, then open the code's link while signed in.
 
-Deploying: see [docs/deploy-hostinger.md](docs/deploy-hostinger.md). Production addresses: web `https://360.a1lib.com`, API `https://api.a1lib.com`.
+Deploying: see [docs/deploy-hostinger.md](docs/deploy-hostinger.md). Production runs as one app at `https://360.a1lib.com`, with the API under `/api` (`npm run build`, then `npm run start:app`).
