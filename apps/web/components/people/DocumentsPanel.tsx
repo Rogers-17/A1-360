@@ -59,35 +59,53 @@ export function DocumentsPanel({ employeeId, documents, access, note }: Props) {
 
   return (
     <section className="card" aria-labelledby="docs-title">
-      <div className="card-head">
-        <h2 id="docs-title" className="t-h3">
+      <div className="toolbar">
+        <h2 id="docs-title" className="sr">
           Documents
         </h2>
-        <span className="text-[13px] text-ink-3">{note}</span>
+        <span className="t-sm muted">{note}</span>
       </div>
       {documents.length === 0 ? (
         <EmptyState title="No documents yet." />
       ) : (
-        <ul>
-          {documents.map((d) => (
-            <li key={d.id} className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3 last:border-b-0">
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <a className="font-medium" href={`/api/v1/employees/${employeeId}/documents/${d.id}/file`}>
-                  {d.title}
-                </a>
-                <span className="text-xs text-ink-3">
-                  {d.typeLabel} · {formatBytes(d.sizeBytes)} · {formatDateTime(d.createdAt)}
-                  {d.uploadedBy && ` · added by ${d.uploadedBy}`}
-                </span>
-              </span>
-              {access.manage && (
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRemoving(d)}>
-                  Remove
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
+        <div className="tscroll">
+          <table className="dt" style={{ minWidth: 600 }}>
+            <thead>
+              <tr>
+                <th scope="col">Document</th>
+                <th scope="col">Type</th>
+                <th scope="col">Added</th>
+                {access.manage && (
+                  <th scope="col" style={{ width: 96 }}>
+                    <span className="sr">Actions</span>
+                  </th>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {documents.map((d) => (
+                <tr key={d.id}>
+                  <td className="strong">
+                    <a href={`/api/v1/employees/${employeeId}/documents/${d.id}/file`}>{d.title}</a>
+                    <span className="t-xs muted block font-normal">{formatBytes(d.sizeBytes)}</span>
+                  </td>
+                  <td>{d.typeLabel}</td>
+                  <td>
+                    {formatDateTime(d.createdAt)}
+                    {d.uploadedBy && <span className="t-xs muted block">by {d.uploadedBy}</span>}
+                  </td>
+                  {access.manage && (
+                    <td className="text-right">
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRemoving(d)}>
+                        Remove
+                      </button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {access.uploadable.length > 0 && (
         <form
