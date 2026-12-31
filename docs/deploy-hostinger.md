@@ -147,7 +147,7 @@ It sends nothing until a time is set in Settings → Policy → "Absence email" 
 1. On your PC: run the checks, then `npm run package`.
 2. hPanel → the **API** app → upload the new zip → build and restart.
 3. If the release adds a migration: SSH, `cd` into the API folder, `read -rs DATABASE_URL && export DATABASE_URL`, `npm run db:deploy` (and `npm run db:seed` if the feature's notes say so).
-   - **P3 release:** add `ATTENDANCE_QR_SECRET` to the API app's environment first (step 2), then run `npm run db:deploy` and `npm run db:seed` (the seed adds the three new draft policy values) and add the absence-email cron job from step 6. Set up each door tablet from HR → Check-in codes → Pairing link.
+   - **P3 release:** add `ATTENDANCE_QR_SECRET` to the API app's environment first (step 2), then run `npm run db:deploy` and `npm run db:seed` (the seed adds the five new draft policy values, and the Staff ID numbering, which continues after the highest existing `A1-NNN` staff ID) and add the absence-email cron job from step 6. Set up each door tablet from HR → Check-in codes → Pairing link.
 4. hPanel → the **web** app → upload the same zip → build and restart.
 5. Repeat the checks in step 7.
 
