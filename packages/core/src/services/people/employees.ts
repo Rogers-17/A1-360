@@ -20,6 +20,10 @@ export type EmployeeRow = {
   isActive: boolean;
   /** Active, on probation, or left (canvas HR status column). */
   status: EmploymentStatus;
+  /** The photo's last-changed time (its cache key), or null when there is no photo. */
+  photoUpdatedAt: string | null;
+  /** For the avatar when there is no photo: a male or female figure (Rogers, 31 Dec 2026). */
+  gender: 'male' | 'female' | null;
 };
 
 /** The staff list's filter counts, in the viewer's scope: by status, and by department for the status asked. */
@@ -41,7 +45,6 @@ export type EmployeeDetail = EmployeeRow & {
   phone: string | null;
   /** The account's role names (identity card). */
   roles: string[];
-  photoUpdatedAt: string | null;
   accountActive: boolean;
   endedAt: string | null;
   endReason: string | null;
@@ -86,7 +89,7 @@ const rowSelect = {
   isActive: true,
   contractType: true,
   probationEndsOn: true,
-  user: { select: { name: true, email: true } },
+  user: { select: { name: true, email: true, personalProfile: { select: { photoKey: true, photoUpdatedAt: true, gender: true } } } },
   department: { select: { id: true, name: true } },
   supervisor: { select: { id: true, user: { select: { name: true } } } },
 } satisfies Prisma.EmployeeSelect;
@@ -105,7 +108,12 @@ const toRow = (e: RowData, today: string): EmployeeRow => ({
   startDate: fromDate(e.startDate),
   isActive: e.isActive,
   status: employmentStatus({ isActive: e.isActive, contractType: e.contractType, probationEndsOn: fromDate(e.probationEndsOn) }, today),
+  photoUpdatedAt: photoTime(e.user.personalProfile),
+  gender: e.user.personalProfile?.gender ?? null,
 });
+
+const photoTime = (p: { photoKey: string | null; photoUpdatedAt: Date | null } | null) =>
+  p?.photoKey && p.photoUpdatedAt ? p.photoUpdatedAt.toISOString() : null;
 
 const ORDER: Record<EmployeeListQuery['sort'], Prisma.EmployeeOrderByWithRelationInput[]> = {
   name: [{ user: { name: 'asc' } }, { id: 'asc' }],
@@ -220,7 +228,6 @@ export async function getEmployee(db: PrismaClient, actor: PeopleActor, id: numb
     ...toRow(e, new Date().toISOString().slice(0, 10)),
     phone: e.phone,
     roles: e.user.roles.map((r) => r.role.name),
-    photoUpdatedAt: p?.photoKey && p.photoUpdatedAt ? p.photoUpdatedAt.toISOString() : null,
     accountActive: e.user.profile?.isActive ?? false,
     endedAt: e.endedAt?.toISOString() ?? null,
     endReason: e.endReason,
