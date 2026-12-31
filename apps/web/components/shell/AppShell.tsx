@@ -67,11 +67,11 @@ export function AppShell({ modules, user, children }: Props) {
       {drawerOpen && (
         <div ref={drawerRef} className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true" aria-label="Main menu">
           <button type="button" tabIndex={-1} className="absolute inset-0 bg-[rgba(16,24,40,.45)]" aria-label="Close menu" onClick={() => setDrawerOpen(false)} />
-          <div className="relative flex h-full w-[280px] max-w-[85vw]">
+          <div className="relative flex h-full w-75 max-w-[calc(100vw-60px)]">
             <Sidebar modules={modules} roleLabel={user.roleLabel} inDrawer onNavigate={() => setDrawerOpen(false)} />
             <button
               type="button"
-              className="btn btn-icon btn-ghost absolute top-3 -right-12 bg-white"
+              className="btn btn-icon btn-ghost absolute top-3 -right-13 size-11 rounded-full bg-white text-ink shadow-(--shadow-md)"
               aria-label="Close menu"
               onClick={() => setDrawerOpen(false)}
             >

@@ -1,7 +1,7 @@
 'use client';
 
 import type { RefObject } from 'react';
-import type { ResolvedNavModule } from '@a1/core/auth';
+import { isNavCurrent, type ResolvedNavModule } from '@a1/core/auth';
 import { Icon } from '@/components/ui/Icon';
 import type { ShellUser } from './AppShell';
 import { UserMenu } from './UserMenu';
@@ -14,11 +14,13 @@ type Props = {
   onOpenMenu: () => void;
 };
 
+/** Where the canvas breadcrumb differs from the sidebar label. */
+const CRUMB_LABEL: Record<string, string> = { '/settings/company': 'Company and profile' };
+
 function crumbsFor(modules: ResolvedNavModule[], pathname: string): string[] {
-  if (pathname === '/') return ['Home'];
   for (const mod of modules) {
-    const link = mod.links.find((l) => pathname === l.href || pathname.startsWith(`${l.href}/`));
-    if (link) return [mod.label, link.label];
+    const link = mod.links.find((l) => isNavCurrent(pathname, l));
+    if (link) return [mod.label, CRUMB_LABEL[link.href] ?? link.label];
   }
   if (pathname === '/change-password') return ['Change password'];
   if (pathname === '/profile') return ['My profile'];

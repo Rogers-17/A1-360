@@ -4,6 +4,7 @@ import {
   can,
   canForAll,
   homeKindFor,
+  isNavCurrent,
   navigationFor,
   PERMISSIONS,
   ROLE_FLOORS,
@@ -79,28 +80,46 @@ describe('permission map', () => {
 
 describe('navigation', () => {
   it('hides modules the user holds nothing in, and links not built yet', () => {
+    const labels = (nav: ReturnType<typeof navigationFor>, key: string) => nav.find((m) => m.key === key)?.links.map((l) => [l.href, l.label]);
     const employee = navigationFor(mapForRoles('Employee'));
-    expect(employee.map((m) => m.key)).toEqual(['dashboard', 'hr']);
-    expect(employee.find((m) => m.key === 'hr')?.links).toEqual([{ href: '/attendance', label: 'My attendance' }]);
+    expect(employee.map((m) => m.key)).toEqual(['overview', 'hr']);
+    expect(labels(employee, 'hr')).toEqual([
+      ['/check-in', 'Check in'],
+      ['/attendance', 'My attendance'],
+    ]);
     const admin = navigationFor(mapForRoles('Admin'));
-    expect(admin.map((m) => m.key)).toEqual(['dashboard', 'hr', 'settings']);
-    expect(admin.find((m) => m.key === 'hr')?.links).toEqual([
-      { href: '/hr/employees', label: 'Employees' },
-      { href: '/hr/departments', label: 'Departments' },
-      { href: '/hr/attendance', label: 'Attendance' },
-      { href: '/hr/check-in-codes', label: 'Check-in codes' },
-      { href: '/attendance', label: 'My attendance' },
+    expect(admin.map((m) => [m.key, m.label])).toEqual([
+      ['overview', 'Overview'],
+      ['hr', 'Human Resources'],
+      ['settings', 'Settings'],
     ]);
-    expect(admin.find((m) => m.key === 'settings')?.links).toEqual([
-      { href: '/settings/users', label: 'Users' },
-      { href: '/settings/roles', label: 'Roles' },
-      { href: '/settings/company', label: 'Company' },
-      { href: '/settings/policy', label: 'Policy' },
-      { href: '/settings/service-types', label: 'Service types' },
-      { href: '/settings/status-lists', label: 'Status lists' },
-      { href: '/settings/numbering', label: 'Numbering' },
-      { href: '/settings/audit', label: 'Audit log' },
+    expect(labels(admin, 'hr')).toEqual([
+      ['/hr/employees', 'Employees'],
+      ['/hr/attendance', 'Attendance'],
+      ['/hr/check-in-codes', 'Check-in codes'],
+      ['/check-in', 'Check in'],
+      ['/attendance', 'My attendance'],
+      ['/hr/departments', 'Departments'],
     ]);
+    expect(labels(admin, 'settings')).toEqual([
+      ['/settings/users', 'Users and roles'],
+      ['/settings/company', 'Company settings'],
+      ['/settings/numbering', 'Numbering'],
+      ['/settings/audit', 'Audit log'],
+      ['/settings/policy', 'Policy'],
+      ['/settings/service-types', 'Service types'],
+      ['/settings/status-lists', 'Status lists'],
+    ]);
+  });
+
+  it('falls back to an alternative page, and marks its sibling pages current', () => {
+    const rolesOnly = navigationFor(buildPermissionMap([{ code: 'manage_roles', scope: 'all' }]));
+    const link = rolesOnly.find((m) => m.key === 'settings')?.links[0];
+    expect(link?.href).toBe('/settings/roles');
+    expect(link && isNavCurrent('/settings/roles/3', link)).toBe(true);
+    expect(link && isNavCurrent('/settings/users', link)).toBe(true);
+    expect(isNavCurrent('/hr', { href: '/', match: [] })).toBe(false);
+    expect(isNavCurrent('/', { href: '/', match: [] })).toBe(true);
   });
 
   it('links a module to the first target the user holds', () => {

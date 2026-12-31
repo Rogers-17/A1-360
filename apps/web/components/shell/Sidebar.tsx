@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
-import type { ResolvedNavModule } from '@a1/core/auth';
+import { isNavCurrent, type ResolvedNavModule } from '@a1/core/auth';
 import { Icon, MODULE_ICON } from '@/components/ui/Icon';
 import { useCompactSidebar } from './useCompactSidebar';
 
@@ -15,17 +15,15 @@ type Props = {
   onNavigate?: () => void;
 };
 
-const isCurrent = (pathname: string, href: string) =>
-  href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
-
 /**
- * Sidebar from the canvas: groups the user holds a permission in, each with
- * its built links. Collapses to an icon rail on desktop (remembered per browser).
+ * Sidebar from the canvas (Sidebar.dc.html): the groups the user holds a
+ * permission in, each with its built links. Collapses to an icon rail on
+ * desktop (remembered per browser).
  */
 export function Sidebar({ modules, roleLabel, inDrawer = false, onNavigate }: Props) {
   const pathname = usePathname();
   const [compact, setCompact] = useCompactSidebar();
-  const activeKey = modules.find((m) => m.links.some((l) => isCurrent(pathname, l.href)))?.key;
+  const activeKey = modules.find((m) => m.links.some((l) => isNavCurrent(pathname, l)))?.key;
   const [open, setOpen] = useState<Set<string>>(() => new Set(activeKey ? [activeKey] : []));
   const expanded = inDrawer || !compact;
 
@@ -41,9 +39,9 @@ export function Sidebar({ modules, roleLabel, inDrawer = false, onNavigate }: Pr
     <nav className={`sb${expanded ? '' : ' is-compact'}`} aria-label="Main menu">
       <div className="flex min-h-10 items-center gap-2.5 px-3.5 pt-4 pb-3">
         <Link href="/" className="flex min-w-0 items-center gap-2.5" aria-label="A1 360 home" onClick={onNavigate}>
-          <span className="grid size-9 flex-none place-items-center rounded-[10px] bg-accent text-[15px] font-bold text-navy-900" aria-hidden="true">
-            A1
-          </span>
+          {/* The canvas logo: the white A1 emblem on the indigo sidebar. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/a1-logo-white.png" alt="" width={36} height={36} className="size-9 flex-none object-contain" />
           {expanded && (
             <span className="flex min-w-0 flex-col gap-0.5">
               <span className="text-[17px] leading-none font-bold">A1 360</span>
@@ -64,6 +62,7 @@ export function Sidebar({ modules, roleLabel, inDrawer = false, onNavigate }: Pr
                 href={mod.href}
                 className={`cbtn${active ? ' is-active' : ''}`}
                 title={mod.label}
+                data-tip={mod.label}
                 aria-label={mod.label}
               >
                 <Icon name={icon} className="ico ico-lg" />
@@ -92,7 +91,7 @@ export function Sidebar({ modules, roleLabel, inDrawer = false, onNavigate }: Pr
                       key={link.href}
                       href={link.href}
                       className="sub"
-                      aria-current={isCurrent(pathname, link.href) ? 'page' : undefined}
+                      aria-current={isNavCurrent(pathname, link) ? 'page' : undefined}
                       onClick={onNavigate}
                     >
                       {link.label}
@@ -109,7 +108,7 @@ export function Sidebar({ modules, roleLabel, inDrawer = false, onNavigate }: Pr
         {expanded && (
           <span className="flex items-center gap-2 px-2.5 text-xs text-[#A9A6C4]">
             <span aria-hidden="true" className="size-2 rounded-full bg-[#2FB36B]" />
-            Signed in as {roleLabel}
+            Online · viewing as {roleLabel}
           </span>
         )}
         {!inDrawer && (
@@ -120,7 +119,7 @@ export function Sidebar({ modules, roleLabel, inDrawer = false, onNavigate }: Pr
             onClick={() => setCompact(!compact)}
             aria-label={expanded ? 'Collapse menu' : 'Expand menu'}
           >
-            <Icon name="collapse" />
+            <Icon name={expanded ? 'collapse' : 'expand'} />
             {expanded && <span>Collapse menu</span>}
           </button>
         )}

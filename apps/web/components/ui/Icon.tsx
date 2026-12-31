@@ -2,6 +2,7 @@
 const PATHS = {
   overview: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   finance: 'M12 3v18M16.5 7.5c0-1.7-2-3-4.5-3s-4.5 1.3-4.5 3 2 2.6 4.5 3 4.5 1.3 4.5 3-2 3-4.5 3-4.5-1.3-4.5-3',
+  sales: 'M3 17l6-6 4 4 8-8M15 7h6v6',
   service: 'M4 15v-3a8 8 0 0 1 16 0v3M4 15h3v5H4zM17 15h3v5h-3z',
   projects: 'M9 3h6v3H9zM6 4.5H5V21h14V4.5h-1M9 13l2 2 4-4',
   field: 'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
@@ -10,9 +11,12 @@ const PATHS = {
   settings:
     'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4',
   chevron: 'M9 6l6 6-6 6',
+  plus: 'M12 5v14M5 12h14',
+  download: 'M12 4v11M7 10l5 5 5-5M5 20h14',
   menu: 'M4 6h16M4 12h16M4 18h16',
   close: 'M6 6l12 12M18 6L6 18',
-  collapse: 'M4 4h16v16H4zM9 4v16M15 10l-2 2 2 2',
+  collapse: 'M20 5v14M15 12H4M8 8l-4 4 4 4',
+  expand: 'M4 5v14M9 12h11M16 8l4 4-4 4',
   alert: 'M12 8v5M12 16h.01M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z',
   lock: 'M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z',
   signout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
@@ -23,13 +27,14 @@ export type IconName = keyof typeof PATHS;
 
 /** Module key (from @a1/core navigation) → icon. */
 export const MODULE_ICON: Record<string, IconName> = {
-  dashboard: 'overview',
-  tickets: 'service',
+  overview: 'overview',
+  finance: 'finance',
+  sales: 'sales',
+  service: 'service',
   projects: 'projects',
   field: 'field',
-  finance: 'finance',
-  reports: 'reports',
   hr: 'hr',
+  reports: 'reports',
   settings: 'settings',
 };
 
