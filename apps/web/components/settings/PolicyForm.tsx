@@ -31,10 +31,37 @@ function restDaySet(value: string | undefined): Set<number> {
   );
 }
 
-/** Policy values (Palm Nova's Policy screen in the canvas layout). */
-export function PolicyForm({ policy }: { policy: PolicyView }) {
+/** The attendance rules edited on HR → Check-in codes (canvas Rules card) instead of here. */
+export const CHECK_IN_RULE_KEYS: readonly PolicyKey[] = [
+  'attendance_workday_start',
+  'attendance_late_after_minutes',
+  'attendance_workday_end',
+  'attendance_half_day_hours',
+  'attendance_one_phone',
+  'attendance_absence_email_at',
+];
+
+type Props = {
+  policy: PolicyView;
+  /** Show only these keys (in this order), or every key but these. */
+  only?: readonly PolicyKey[];
+  exclude?: readonly PolicyKey[];
+  /** page: Settings → Policy. card: the compact Rules card on Check-in codes. */
+  variant?: 'page' | 'card';
+};
+
+/** Policy values (Palm Nova's Policy screen in the canvas layout), or a few of them in a card. */
+export function PolicyForm({ policy: full, only, exclude, variant = 'page' }: Props) {
   const router = useRouter();
-  const items = useMemo(() => policy.groups.flatMap((g) => g.items), [policy]);
+  const policy = useMemo<PolicyView>(() => {
+    const keep = (key: PolicyKey) => (only ? only.includes(key) : !exclude?.includes(key));
+    const groups = full.groups.map((g) => ({ ...g, items: g.items.filter((i) => keep(i.key)) })).filter((g) => g.items.length > 0);
+    return { ...full, groups };
+  }, [full, only, exclude]);
+  const items = useMemo(() => {
+    const all = policy.groups.flatMap((g) => g.items);
+    return only ? only.map((k) => all.find((i) => i.key === k)).filter((i): i is PolicyItemView => Boolean(i)) : all;
+  }, [policy, only]);
   const initial = useMemo(() => Object.fromEntries(items.map((i) => [i.key, i.value ?? ''])) as Values, [items]);
   const [saved, setSaved] = useState<Values>(initial);
   const [values, setValues] = useState<Values>(initial);
@@ -139,6 +166,22 @@ export function PolicyForm({ policy }: { policy: PolicyView }) {
         </div>
       );
     }
+    if (variant === 'card' && item.choices?.length === 2 && item.choices.every((c) => c.value === 'on' || c.value === 'off')) {
+      return (
+        <div className="flex flex-col gap-1.5">
+          <label className="sw">
+            <input type="checkbox" checked={value === 'on'} onChange={(e) => set(item.key, e.target.checked ? 'on' : 'off')} aria-describedby={`${item.key}-hint`} />
+            <span className="tr" aria-hidden="true" />
+            {item.label}
+          </label>
+          <span id={`${item.key}-hint`} className="t-sm muted-2">
+            {item.description}
+          </span>
+          {error && <span className="err">{error}</span>}
+          {status(item)}
+        </div>
+      );
+    }
     const hint =
       item.key === 'attendance_late_after_minutes'
         ? 'Minutes, not a time: for 30 minutes’ grace enter 30, not 08:30.'
@@ -182,9 +225,62 @@ export function PolicyForm({ policy }: { policy: PolicyView }) {
 
   const lateness = policy.lateness;
 
+  if (variant === 'card') {
+    return (
+      <form
+        aria-label="Attendance rules"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        {message && (
+          <div className="alert alert-danger mx-5 mt-3" role="alert">
+            {message}
+          </div>
+        )}
+        {items.map((item) => (
+          <div key={item.key} className="rule">
+            {control(item)}
+          </div>
+        ))}
+        {dirty.length > 0 && (
+          <div className="rule">
+            <Field name="rules-reason" label="Why are the rules changing? (required)" error={errors.reason}>
+              {(a11y) => (
+                <textarea
+                  className="textarea"
+                  rows={2}
+                  maxLength={300}
+                  placeholder="For example: CEO confirmed the late rule in writing on [date]"
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  {...a11y}
+                />
+              )}
+            </Field>
+            <span className="t-xs font-semibold text-warning">These rules affect pay: they need the CEO’s written, dated OK, logged in the Decision Register. Check with a Liberian lawyer or accountant.</span>
+            <span className="flex flex-wrap justify-end gap-2">
+              <button type="button" className="btn btn-ghost btn-sm" onClick={discard} disabled={busy}>
+                Discard
+              </button>
+              <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
+                {busy ? 'Saving…' : `Save ${dirty.length === 1 ? 'change' : `${dirty.length} changes`}`}
+              </button>
+            </span>
+          </div>
+        )}
+        {toast && <Toast title="Saved" message={toast} onClose={closeToast} />}
+      </form>
+    );
+  }
+
+  const showsLateness = items.some((i) => i.key === 'attendance_workday_start');
+
   return (
     <>
-      {lateness.judged ? (
+      {!showsLateness ? null : lateness.judged ? (
         <div className="alert alert-info" role="note">
           <Icon name="alert" className="ico ico-sm mt-px" />
           <span>A clock-in counts as late from {lateness.lateFrom} (Monrovia time), using the saved values below.</span>

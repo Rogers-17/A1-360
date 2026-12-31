@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Field, TextField } from '@/components/ui/Field';
 import { Toast } from '@/components/ui/Toast';
 import { patchJson, postJson } from '@/lib/client-api';
+import { clock12 } from '@/lib/attendance-labels';
 import { formatDateTime } from '@/lib/format';
 
 const ROTATIONS = [15, 20, 30, 60];
@@ -106,16 +107,13 @@ export function ScreensPanel({ screens }: { screens: ScreenView[] }) {
   );
 
   return (
-    <section className="card" aria-labelledby="screens-title">
+    <section className="card" aria-labelledby="scr-t">
       <div className="card-head">
-        <div className="flex flex-col gap-0.5">
-          <h2 id="screens-title" className="t-h3">
-            Door screens
-          </h2>
-          <span className="text-[13px] text-ink-3">A tablet by the door shows a code that changes every few seconds, so a photo of it soon stops working.</span>
-        </div>
+        <h2 id="scr-t" className="t-h2">
+          Door screens
+        </h2>
         {editing === null && (
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => open(null)}>
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => open(null)}>
             Add screen
           </button>
         )}
@@ -144,49 +142,63 @@ export function ScreensPanel({ screens }: { screens: ScreenView[] }) {
       {screens.length === 0 && editing !== 'new' ? (
         <EmptyState title="No door screens yet.">Add one for each entrance with a tablet.</EmptyState>
       ) : (
-        <ul>
-          {screens.map((s) =>
-            editing === s.id ? (
-              <li key={s.id}>{form}</li>
-            ) : (
-              <li key={s.id} className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3 last:border-b-0">
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5" style={{ flexBasis: 220 }}>
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium">{s.name}</span>
-                    {!s.isActive ? (
-                      <span className="chip">Switched off</span>
-                    ) : !s.paired ? (
-                      <span className="chip warn">{s.pairingPending ? 'Waiting for the tablet' : 'Not paired'}</span>
-                    ) : s.online ? (
-                      <span className="chip ok">Online</span>
-                    ) : (
-                      <span className="chip bad">Offline</span>
-                    )}
-                  </span>
-                  <span className="text-xs text-ink-3">
-                    {s.place} · new code every {s.rotationSeconds} s{s.lastSeenAt && ` · last seen ${formatDateTime(s.lastSeenAt)}`}
-                  </span>
-                </span>
-                <span className="flex flex-wrap gap-2">
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => open(s)} disabled={editing !== null}>
-                    Change
-                  </button>
-                  {s.paired && (
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => (setActionError(''), setUnpairing(s))}>
-                      Unpair
-                    </button>
-                  )}
-                  {s.isActive && (
-                    <button type="button" className="btn btn-outline btn-sm" onClick={() => pairingLink(s)} disabled={busy}>
-                      {s.paired ? 'Pair a new tablet' : 'Pairing link'}
-                    </button>
-                  )}
-                </span>
-              </li>
-            ),
-          )}
-        </ul>
+        <div className="tscroll">
+          <table className="dt" style={{ minWidth: 640 }}>
+            <thead>
+              <tr>
+                <th scope="col">Screen</th>
+                <th scope="col">Status</th>
+                <th scope="col">Last scan</th>
+                <th scope="col">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {screens.map((s) =>
+                editing === s.id ? (
+                  <tr key={s.id}>
+                    <td colSpan={4} className="p-0!">
+                      {form}
+                    </td>
+                  </tr>
+                ) : (
+                  <tr key={s.id}>
+                    <th scope="row">
+                      {s.name}
+                      <div className="t-xs muted font-normal">
+                        {s.place} · new code every {s.rotationSeconds} s
+                      </div>
+                    </th>
+                    <td>
+                      <ScreenStatus screen={s} />
+                    </td>
+                    <td>{s.lastScan ? `${clock12(s.lastScan.at)} · ${s.lastScan.name}` : '—'}</td>
+                    <td className="text-right">
+                      <span className="inline-flex flex-wrap justify-end gap-1">
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => open(s)} disabled={editing !== null}>
+                          Change
+                        </button>
+                        {s.paired && (
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => (setActionError(''), setUnpairing(s))}>
+                            Unpair
+                          </button>
+                        )}
+                        {s.isActive && (
+                          <button type="button" className="btn btn-outline btn-sm" onClick={() => pairingLink(s)} disabled={busy}>
+                            {s.paired ? 'Pair a new tablet' : 'Pairing link'}
+                          </button>
+                        )}
+                      </span>
+                    </td>
+                  </tr>
+                ),
+              )}
+            </tbody>
+          </table>
+        </div>
       )}
+      <p className="t-xs muted m-0 px-5 pt-2.5 pb-3.5">The code changes every few seconds, so a photo of the screen soon stops working. A screen needs the internet to show a new code.</p>
       <ConfirmDialog
         open={unpairing !== null}
         title="Unpair this tablet?"
@@ -201,4 +213,15 @@ export function ScreensPanel({ screens }: { screens: ScreenView[] }) {
       {toast && <Toast message={toast} onClose={() => setToast('')} />}
     </section>
   );
+}
+
+/** "Online", "Offline 2 h", "Not paired"… (canvas Door screens status badge). */
+function ScreenStatus({ screen: s }: { screen: ScreenView }) {
+  if (!s.isActive) return <span className="badge">Switched off</span>;
+  if (!s.paired) return <span className="badge b-warning">{s.pairingPending ? 'Waiting for the tablet' : 'Not paired'}</span>;
+  if (s.online) return <span className="badge b-success">Online</span>;
+  const minutes = s.offlineMinutes;
+  if (minutes === null) return <span className="badge b-warning">Offline</span>;
+  const since = minutes < 60 ? `${minutes} min` : minutes < 48 * 60 ? `${Math.round(minutes / 60)} h` : `${Math.round(minutes / 1440)} days`;
+  return <span className="badge b-warning">Offline {since}</span>;
 }

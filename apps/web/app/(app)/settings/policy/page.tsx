@@ -1,10 +1,11 @@
+import Link from 'next/link';
 import { can } from '@a1/core/auth';
 import type { PolicyView } from '@a1/core/services';
 import { LoadError } from '@/components/settings/LoadError';
+import { CHECK_IN_RULE_KEYS, PolicyForm } from '@/components/settings/PolicyForm';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
 import { PageHead } from '@/components/ui/PageHead';
 import { apiGet, getMe } from '@/lib/server-api';
-import { PolicyForm } from './PolicyForm';
 
 export const metadata = { title: 'Policy — Settings' };
 
@@ -16,7 +17,11 @@ export default async function PolicyPage() {
   return (
     <>
       <PageHead title="Policy" />
-      <PolicyForm policy={result.data} />
+      <p className="t-sm muted m-0">
+        The attendance rules (start time, late rule, left early, half day, one phone, absence email) are set on{' '}
+        <Link href="/hr/check-in-codes#rules">HR → Check-in codes</Link>.
+      </p>
+      <PolicyForm policy={result.data} exclude={CHECK_IN_RULE_KEYS} />
     </>
   );
 }

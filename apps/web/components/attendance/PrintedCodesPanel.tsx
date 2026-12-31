@@ -2,41 +2,26 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { PrintedCodeView } from '@a1/core/services';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { EmptyState } from '@/components/ui/EmptyState';
-import { Field, TextField } from '@/components/ui/Field';
 import { Toast } from '@/components/ui/Toast';
 import { postJson } from '@/lib/client-api';
 import { formatDate } from '@/lib/format';
 
-const STATUS_CHIP = { active: 'chip ok', expired: 'chip', stopped: 'chip bad' } as const;
-const STATUS_LABEL = { active: 'Working', expired: 'Expired', stopped: 'Stopped' } as const;
+const STATUS = {
+  active: { label: 'Active', cls: 'b-success' },
+  expired: { label: 'Expired', cls: 'b-brand' },
+  stopped: { label: 'Stopped', cls: 'b-danger' },
+} as const;
 
-/** Printed codes: a fallback for a site with no tablet. They work anywhere until stopped or expired. */
-export function PrintedCodesPanel({ codes, today }: { codes: PrintedCodeView[]; today: string }) {
+/** Canvas Check-in codes → "Printable codes": every version, with stop and print for the working one. */
+export function PrintedCodesPanel({ codes }: { codes: PrintedCodeView[] }) {
   const router = useRouter();
-  const [adding, setAdding] = useState(false);
-  const [place, setPlace] = useState('');
-  const [validUntil, setValidUntil] = useState('');
-  const [fields, setFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState<PrintedCodeView | null>(null);
   const [stopError, setStopError] = useState('');
   const [toast, setToast] = useState('');
-
-  const create = async () => {
-    setFields({});
-    setBusy(true);
-    const result = await postJson<{ code: PrintedCodeView }>('/api/v1/attendance/printed-codes', { place, validUntil });
-    setBusy(false);
-    if (!result.ok) return setFields(Object.keys(result.fields).length ? result.fields : { place: result.message });
-    setAdding(false);
-    setPlace('');
-    setValidUntil('');
-    router.push(`/hr/check-in-codes/print/${result.data.code.id}`);
-  };
 
   const stop = async (reason: string) => {
     if (!stopping) return;
@@ -49,77 +34,82 @@ export function PrintedCodesPanel({ codes, today }: { codes: PrintedCodeView[]; 
     router.refresh();
   };
 
+  const actions = (c: PrintedCodeView) =>
+    c.status === 'active' && (
+      <span className="inline-flex gap-1">
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => (setStopError(''), setStopping(c))}>
+          Stop
+        </button>
+        <Link href={`/hr/check-in-codes/print/${c.id}`} className="btn btn-outline btn-sm">
+          Print
+        </Link>
+      </span>
+    );
+
   return (
-    <section className="card" aria-labelledby="printed-title">
+    <section className="card" aria-labelledby="pc-t">
       <div className="card-head">
-        <div className="flex flex-col gap-0.5">
-          <h2 id="printed-title" className="t-h3">
-            Printed codes
-          </h2>
-          <span className="text-[13px] text-ink-3">For a site without a tablet. One code per place; making a new one stops the old one.</span>
-        </div>
-        {!adding && (
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setAdding(true)}>
-            Make a printed code
-          </button>
-        )}
+        <h2 id="pc-t" className="t-h2">
+          Printable codes
+        </h2>
+        <span className="t-sm muted">Use only when a screen is down</span>
       </div>
-      <p className="border-b border-line bg-warning-bg px-5 py-3 text-[13px] text-warning" role="note">
-        A printed code does not check where the phone is. Someone who photographs it can check in from anywhere until it is stopped or expires. Keep it short-lived, and stop it at once if it leaks.
-      </p>
-      {adding && (
-        <form
-          className="toolbar"
-          aria-label="Make a printed code"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void create();
-          }}
-        >
-          <TextField name="code-place" label="Where it will hang" value={place} onChange={setPlace} error={fields.place} maxLength={80} placeholder="e.g. Buchanan site office" wrapClassName="grow" />
-          <Field name="code-until" label="Last day it works" error={fields.validUntil} hint="A month or less is safest.">
-            {(a11y) => <input className="input" type="date" min={today} value={validUntil} onChange={(e) => setValidUntil(e.target.value)} {...a11y} />}
-          </Field>
-          <span className="flex gap-2">
-            <button type="button" className="btn btn-ghost" onClick={() => setAdding(false)}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={busy}>
-              Make and print
-            </button>
-          </span>
-        </form>
-      )}
       {codes.length === 0 ? (
-        <EmptyState title="No printed codes." />
+        <p className="t-sm muted m-0 px-5 py-4">No printable codes yet.</p>
       ) : (
-        <ul>
-          {codes.map((c) => (
-            <li key={c.id} className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3 last:border-b-0">
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5" style={{ flexBasis: 220 }}>
-                <span className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{c.place}</span>
-                  <span className="badge no-dot">v{c.version}</span>
-                  <span className={STATUS_CHIP[c.status]}>{STATUS_LABEL[c.status]}</span>
+        <>
+          <div className="tscroll cardable">
+            <table className="dt" style={{ minWidth: 680 }}>
+              <thead>
+                <tr>
+                  <th scope="col">Version</th>
+                  <th scope="col">Place</th>
+                  <th scope="col">Made by</th>
+                  <th scope="col">Made on</th>
+                  <th scope="col">Valid until</th>
+                  <th scope="col">Scans</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {codes.map((c) => (
+                  <tr key={c.id}>
+                    <th scope="row">v{c.version}</th>
+                    <td>{c.place}</td>
+                    <td>{c.createdBy ?? '—'}</td>
+                    <td>{formatDate(c.createdAt.slice(0, 10))}</td>
+                    <td>{formatDate(c.validUntil)}</td>
+                    <td>{c.scans}</td>
+                    <td>
+                      <span className={`badge ${STATUS[c.status].cls}`}>{STATUS[c.status].label}</span>
+                    </td>
+                    <td className="text-right">{actions(c)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="rcards">
+            {codes.map((c) => (
+              <div key={c.id} className="rcard rcard-col">
+                <span className="flex justify-between gap-2">
+                  <strong className="t-sm">
+                    v{c.version} · {c.place}
+                  </strong>
+                  <span className={`badge ${STATUS[c.status].cls}`}>{STATUS[c.status].label}</span>
                 </span>
-                <span className="text-xs text-ink-3">
-                  {c.status === 'stopped' && c.stoppedAt ? `Stopped ${formatDate(c.stoppedAt.slice(0, 10))}` : `Works until ${formatDate(c.validUntil)}`} · {c.scans} {c.scans === 1 ? 'scan' : 'scans'}
+                <span className="t-xs muted">
+                  Until {formatDate(c.validUntil)}
                   {c.createdBy && ` · made by ${c.createdBy}`}
                 </span>
-              </span>
-              {c.status === 'active' && (
-                <span className="flex flex-wrap gap-2">
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => (setStopError(''), setStopping(c))}>
-                    Stop
-                  </button>
-                  <Link href={`/hr/check-in-codes/print/${c.id}`} className="btn btn-outline btn-sm">
-                    Print
-                  </Link>
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
+                {actions(c)}
+              </div>
+            ))}
+          </div>
+        </>
       )}
       <ConfirmDialog
         open={stopping !== null}
@@ -130,10 +120,103 @@ export function PrintedCodesPanel({ codes, today }: { codes: PrintedCodeView[]; 
         askReason
         busy={busy}
         error={stopError}
-        onConfirm={stop}
+        onConfirm={(reason) => void stop(reason)}
         onCancel={() => setStopping(null)}
       />
       {toast && <Toast message={toast} onClose={() => setToast('')} />}
     </section>
+  );
+}
+
+/** The page's "Make a new printable code" button and dialog. Making one stops the place's working code. */
+export function MakePrintedCode({ codes, today }: { codes: PrintedCodeView[]; today: string }) {
+  const router = useRouter();
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const listId = useId();
+  const [open, setOpen] = useState(false);
+  const [place, setPlace] = useState('');
+  const [validUntil, setValidUntil] = useState('');
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const places = [...new Set(codes.map((c) => c.place))];
+  const active = codes.find((c) => c.status === 'active' && c.place.trim().toLowerCase() === place.trim().toLowerCase());
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  const make = async () => {
+    setFields({});
+    setBusy(true);
+    const result = await postJson<{ code: PrintedCodeView }>('/api/v1/attendance/printed-codes', { place, validUntil });
+    setBusy(false);
+    if (!result.ok) return setFields(Object.keys(result.fields).length ? result.fields : { place: result.message });
+    setOpen(false);
+    router.push(`/hr/check-in-codes/print/${result.data.code.id}`);
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        className="btn btn-primary"
+        onClick={() => {
+          setPlace(places[0] ?? '');
+          setValidUntil('');
+          setFields({});
+          setOpen(true);
+        }}
+      >
+        Make a new printable code
+      </button>
+      <dialog ref={ref} className="modal" aria-labelledby={titleId} onClose={() => setOpen(false)}>
+        <form
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            void make();
+          }}
+        >
+          <div className="dialog-body gap-3.5!">
+            <h2 id={titleId} className="t-h2">
+              Make a new printable code
+            </h2>
+            <label className="field">
+              Place
+              <input className={`input${fields.place ? ' is-invalid' : ''}`} list={listId} maxLength={80} value={place} onChange={(e) => setPlace(e.target.value)} placeholder="e.g. Head office" />
+              <datalist id={listId}>
+                {places.map((p) => (
+                  <option key={p} value={p} />
+                ))}
+              </datalist>
+              {fields.place && <span className="err">{fields.place}</span>}
+            </label>
+            <label className="field">
+              Valid until *
+              <input className={`input${fields.validUntil ? ' is-invalid' : ''}`} type="date" min={today} value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
+              {fields.validUntil && <span className="err">{fields.validUntil}</span>}
+              <span className="hint">Keep it short: a photo of the sheet works anywhere until this date.</span>
+            </label>
+            {active && (
+              <div className="warn-line" role="note">
+                <strong>v{active.version} stops working as soon as you make this code.</strong> Print the new sheet and replace the one at {active.place} straight away.
+              </div>
+            )}
+          </div>
+          <div className="dialog-foot">
+            <button type="button" className="btn btn-outline" onClick={() => setOpen(false)}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              Make code and print
+            </button>
+          </div>
+        </form>
+      </dialog>
+    </>
   );
 }

@@ -1,33 +1,57 @@
 import Link from 'next/link';
 import { can } from '@a1/core/auth';
-import type { CodesOverview } from '@a1/core/services';
-import { Kpis } from '@/components/attendance/Kpis';
+import type { CodesOverview, PolicyView, ScanLogRow } from '@a1/core/services';
 import { PhoneRequests } from '@/components/attendance/PhoneRequests';
-import { PrintedCodesPanel } from '@/components/attendance/PrintedCodesPanel';
+import { MakePrintedCode, PrintedCodesPanel } from '@/components/attendance/PrintedCodesPanel';
 import { ScreensPanel } from '@/components/attendance/ScreensPanel';
 import { LoadError } from '@/components/settings/LoadError';
-import { EmptyState } from '@/components/ui/EmptyState';
+import { CHECK_IN_RULE_KEYS, PolicyForm } from '@/components/settings/PolicyForm';
+import { Icon } from '@/components/ui/Icon';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
 import { PageHead } from '@/components/ui/PageHead';
-import { REFUSAL_LABELS, clock, ruleLine } from '@/lib/attendance-labels';
-import { todayInMonrovia } from '@/lib/format';
+import { REFUSAL_LABELS, clock12, minutes12, ruleLine } from '@/lib/attendance-labels';
+import { firstParam, todayInMonrovia } from '@/lib/format';
 import { apiGet, getMe } from '@/lib/server-api';
 
-export const metadata = { title: 'Check-in codes — HR' };
+export const metadata = { title: 'Check-in codes — Human Resources' };
 
-const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const hhmm = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+/** Today's scans chips (canvas: All · Door code · Printed code · Refused; Site GPS and Staff card come later). */
+const CHIPS = [
+  { key: '', label: 'All' },
+  { key: 'door', label: 'Door code' },
+  { key: 'printed', label: 'Printed code' },
+  { key: 'refused', label: 'Refused' },
+] as const;
+type ChipKey = (typeof CHIPS)[number]['key'];
+const MATCH: Record<Exclude<ChipKey, ''>, (s: ScanLogRow) => boolean> = {
+  door: (s) => s.result === 'accepted' && s.methodKey === 'door_screen',
+  printed: (s) => s.result === 'accepted' && s.methodKey === 'printed_code',
+  refused: (s) => s.result === 'refused',
+};
 
-/** HR → Check-in codes (canvas QrCodes): door screens, printed codes, the rules in force and today's scans. */
-export default async function CheckInCodesPage() {
+const resultOf = (s: ScanLogRow) =>
+  s.result === 'accepted'
+    ? { label: s.kind === 'out' ? 'Checked out' : 'Checked in', cls: 'b-success' }
+    : { label: `Refused: ${(REFUSAL_LABELS[s.refusedReason ?? ''] ?? 'not accepted').toLowerCase()}`, cls: 'b-danger' };
+const deviceOf = (s: ScanLogRow) => `${s.device ? `Phone ··${s.device}` : 'Unknown phone'} · ${s.where ?? '—'}`;
+
+/** HR → Check-in codes (canvas CheckInCodes): door screens, printable codes, the rules, phone changes and today's scans. */
+export default async function CheckInCodesPage({ searchParams }: PageProps<'/hr/check-in-codes'>) {
   const me = await getMe();
   if (!can(me.permissions, 'manage_attendance_codes')) return <ForbiddenView bare />;
-  const result = await apiGet<CodesOverview>('/api/v1/attendance/codes/overview');
+  const canEditRules = can(me.permissions, 'manage_company_details');
+  const [result, policy] = await Promise.all([apiGet<CodesOverview>('/api/v1/attendance/codes/overview'), canEditRules ? apiGet<PolicyView>('/api/v1/settings/policy') : null]);
   if (!result.ok) return <LoadError status={result.status} body={result.body} />;
   const o = result.data;
   const k = o.kpis;
   const rules = o.rules;
-  const canEditPolicy = can(me.permissions, 'manage_company_details');
+  const l = rules.lateness;
+  const offline = o.screens.filter((s) => s.offlineMinutes !== null);
+  const anyDraft = (l.judged && rules.latenessDraft) || ((rules.workdayEndMinutes !== null || rules.halfDayMinutes !== null) && rules.dayRulesDraft);
+
+  const asked = firstParam((await searchParams).scans);
+  const chip = (CHIPS.find((c) => c.key === asked)?.key ?? '') as ChipKey;
+  const scans = chip ? o.scans.filter(MATCH[chip]) : o.scans;
 
   return (
     <>
@@ -35,123 +59,181 @@ export default async function CheckInCodesPage() {
       <PageHead
         title="Check-in codes and screens"
         subtitle="How staff check in: the reception screen’s changing code, or a printed code when there is no screen."
-      />
-      <Kpis
-        label="Today"
-        items={[
-          { label: 'Door screen scans', value: k.doorScans },
-          { label: 'Printed code scans', value: k.printedScans },
-          { label: 'Late arrivals', value: k.late },
-          { label: 'Refused scans', value: k.refused },
-          { label: 'Screens online', value: `${k.screensOnline} of ${k.screens}` },
-        ]}
-      />
-      {o.phoneRequests.length > 0 && <PhoneRequests requests={o.phoneRequests} />}
-      <ScreensPanel screens={o.screens} />
-      <PrintedCodesPanel codes={o.printedCodes} today={todayInMonrovia()} />
-
-      <section className="card" aria-labelledby="rules-title">
-        <div className="card-head">
-          <div className="flex flex-col gap-0.5">
-            <h2 id="rules-title" className="t-h3">
-              Rules in force
-            </h2>
-            <span className="text-[13px] text-ink-3">Set in Settings → Policy; a change needs the CEO’s written approval, logged in the Decision Register.</span>
-          </div>
-          {canEditPolicy && (
-            <Link href="/settings/policy" className="btn btn-outline btn-sm">
-              Open policy settings
+        actions={
+          <>
+            <Link href="/door" className="btn btn-outline" target="_blank" rel="noopener">
+              Open the door screen
             </Link>
+            <MakePrintedCode codes={o.printedCodes} today={todayInMonrovia()} />
+          </>
+        }
+      />
+      <div className="grid-kpi">
+        <div className="card kpi">
+          <span className="t-label">Checked in today</span>
+          <span className="t-num">{k.checkedIn.total}</span>
+          <span className="t-xs muted">
+            Door code {k.checkedIn.door} · Printed code {k.checkedIn.printed}
+          </span>
+        </div>
+        <div className="card kpi">
+          <span className="t-label">Late today</span>
+          <span className="t-num">{k.late}</span>
+          {l.judged && <span className="t-xs font-semibold text-warning">First check-in after {minutes12(l.startMinutes + l.graceMinutes)}</span>}
+        </div>
+        <div className="card kpi">
+          <span className="t-label">Door screens online</span>
+          <span className="t-num">
+            {k.screensOnline} of {k.screens}
+          </span>
+          {offline.length > 0 && (
+            <span className="t-xs font-semibold text-warning">
+              {offline[0]!.name} offline{offline.length > 1 ? ` (+${offline.length - 1} more)` : ''}
+            </span>
           )}
         </div>
-        <dl className="dl p-5">
-          <dt>Lateness</dt>
-          <dd>{ruleLine(rules)}</dd>
-          <dt>Left early</dt>
-          <dd>
-            {rules.workdayEndMinutes === null ? 'Not judged.' : `Checking out before ${hhmm(rules.workdayEndMinutes)} on a working day.`}
-            {rules.dayRulesDraft && ' (draft)'}
-          </dd>
-          <dt>Half day</dt>
-          <dd>
-            {rules.halfDayMinutes === null
-              ? 'Only when HR or a supervisor marks it.'
-              : `Under ${rules.halfDayMinutes / 60} hours worked, once checked out; HR or a supervisor can also mark it. Counts as 0.5 days present in the payroll CSV (pay rule awaiting the CEO’s written approval).`}
-          </dd>
-          <dt>Rest days</dt>
-          <dd>
-            {rules.restDays === null ? 'Not set: every day counts as a working day.' : rules.restDays.length === 0 ? 'None' : rules.restDays.map((d) => WEEKDAYS[d]).join(', ')}
-            {rules.restDaysDraft && ' (draft)'}
-          </dd>
-          <dt>One phone each</dt>
-          <dd>
-            {rules.onePhone
-              ? 'On: each person checks in from one phone; a new phone needs HR to move it.'
-              : 'Off: any phone works, but one phone can check in only one person a day.'}
-          </dd>
-          <dt>Absence email</dt>
-          <dd>{rules.absenceEmailAt ? `Sent to supervisors and HR at ${rules.absenceEmailAt} on working days.` : 'Off.'}</dd>
-          <dt>Location</dt>
-          <dd>Not checked. Door screens rely on the changing code; printed codes work anywhere until stopped or expired.</dd>
-        </dl>
-      </section>
+        <div className="card kpi">
+          <span className="t-label">Phone changes waiting</span>
+          <span className="t-num">{k.phoneRequests}</span>
+          <span className="t-xs muted">Only HR can move an account to a new phone</span>
+        </div>
+      </div>
 
-      <section className="card" aria-labelledby="log-title">
-        <div className="card-head">
-          <div className="flex flex-col gap-0.5">
-            <h2 id="log-title" className="t-h3">
-              Today’s scans
-            </h2>
-            <span className="text-[13px] text-ink-3">Every attempt, refused ones included. “Phone” is a short tag to tell phones apart; it does not identify the phone.</span>
+      <div className="split">
+        <div className="stack">
+          <ScreensPanel screens={o.screens} />
+          <PrintedCodesPanel codes={o.printedCodes} />
+        </div>
+        <aside className="stack">
+          <section className="card" aria-labelledby="ru-t" id="rules">
+            <div className="card-head">
+              <h2 id="ru-t" className="t-h3">
+                Rules
+              </h2>
+              {anyDraft && <span className="badge b-warning">Draft</span>}
+            </div>
+            {policy?.ok ? (
+              <PolicyForm policy={policy.data} only={CHECK_IN_RULE_KEYS} variant="card" />
+            ) : policy && !policy.ok ? (
+              <LoadError status={policy.status} body={policy.body} />
+            ) : (
+              <>
+                <div className="rule">
+                  <span className="t-sm font-semibold">Late rule</span>
+                  <span className="t-sm muted-2">
+                    {l.judged ? `Work starts ${minutes12(l.startMinutes)}. A first check-in after ${minutes12(l.startMinutes + l.graceMinutes)} is late.` : ruleLine(rules)}
+                  </span>
+                  {l.judged && rules.latenessDraft && <span className="t-xs font-semibold text-warning">Draft: needs the CEO’s written, dated OK, logged in the Decision Register.</span>}
+                </div>
+                <div className="rule">
+                  <span className="t-sm font-semibold">Left early and half day</span>
+                  <span className="t-sm muted-2">
+                    {rules.workdayEndMinutes === null ? 'Leaving early is not judged.' : `Checking out before ${minutes12(rules.workdayEndMinutes)} on a working day shows as left early.`}{' '}
+                    {rules.halfDayMinutes === null ? 'A half day is only marked by HR or a supervisor.' : `Under ${rules.halfDayMinutes / 60} hours worked is a half day (0.5 days present in the payroll CSV).`}
+                  </span>
+                </div>
+                <div className="rule">
+                  <span className="t-sm font-semibold">Tie each account to one phone: {rules.onePhone ? 'on' : 'off'}</span>
+                  <span className="t-sm muted-2">
+                    {rules.onePhone
+                      ? 'An account checks in only from the phone it was first used on, so nobody can check in for a colleague. A new phone needs HR to move it.'
+                      : 'Any phone works, but one phone can check in only one person a day.'}
+                  </span>
+                </div>
+                <div className="rule">
+                  <span className="t-sm font-semibold">Absence email</span>
+                  <span className="t-sm muted-2">{rules.absenceEmailAt ? `Supervisors get a list of who has not checked in at ${rules.absenceEmailAt} on working days.` : 'Off.'}</span>
+                </div>
+                <p className="t-xs muted m-0 px-5 pb-3.5">Only someone who can change company policy can edit these.</p>
+              </>
+            )}
+          </section>
+          <PhoneRequests requests={o.phoneRequests} />
+        </aside>
+      </div>
+
+      <section className="card" aria-labelledby="log-t">
+        <div className="toolbar">
+          <h2 id="log-t" className="t-h3 mr-auto">
+            Today’s scans
+          </h2>
+          <div className="segwrap">
+            <div className="seg" role="group" aria-label="Show">
+              {CHIPS.map((c) => (
+                <Link key={c.key || 'all'} href={c.key ? `/hr/check-in-codes?scans=${c.key}` : '/hr/check-in-codes'} aria-current={chip === c.key ? 'page' : undefined} scroll={false}>
+                  {c.label}
+                </Link>
+              ))}
+            </div>
           </div>
         </div>
-        {o.scans.length === 0 ? (
-          <EmptyState title="No scans yet today." />
+        {scans.length === 0 ? (
+          <div className="empty">
+            <span className="halo">
+              <Icon name="check" className="ico ico-lg" />
+            </span>
+            <h3 className="t-h3">{chip ? 'No scans of this kind today' : 'No scans yet today'}</h3>
+            {chip && (
+              <Link href="/hr/check-in-codes" className="btn btn-outline btn-sm" scroll={false}>
+                Show all scans
+              </Link>
+            )}
+          </div>
         ) : (
           <>
-            <div className="table-wide overflow-x-auto">
-              <table className="dt" style={{ minWidth: 760 }}>
+            <div className="tscroll cardable">
+              <table className="dt" style={{ minWidth: 860 }}>
                 <thead>
                   <tr>
                     <th scope="col">Time</th>
-                    <th scope="col">Name</th>
+                    <th scope="col">Person</th>
+                    <th scope="col">Method</th>
+                    <th scope="col">Device and place</th>
                     <th scope="col">Result</th>
-                    <th scope="col">How</th>
-                    <th scope="col">Where</th>
-                    <th scope="col">Phone</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {o.scans.map((s) => (
-                    <tr key={s.id}>
-                      <td className="mono">{clock(s.at)}</td>
-                      <td>
-                        {s.name} <span className="text-ink-3 mono text-xs">{s.staffId}</span>
-                      </td>
-                      <td>{s.result === 'accepted' ? <span className="chip ok">{s.kind === 'out' ? 'Out' : 'In'}</span> : <span className="chip bad">{REFUSAL_LABELS[s.refusedReason ?? ''] ?? 'Refused'}</span>}</td>
-                      <td>{s.method ?? '—'}</td>
-                      <td>{s.where ?? '—'}</td>
-                      <td className="mono">{s.device ?? '—'}</td>
-                    </tr>
-                  ))}
+                  {scans.map((s) => {
+                    const r = resultOf(s);
+                    return (
+                      <tr key={s.id}>
+                        <td>{clock12(s.at)}</td>
+                        <th scope="row">{s.name}</th>
+                        <td>{s.method ?? '—'}</td>
+                        <td>{deviceOf(s)}</td>
+                        <td>
+                          <span className={`badge ${r.cls}`}>{r.label}</span>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
-            <ul className="rcards">
-              {o.scans.map((s) => (
-                <li key={s.id} className="rcard">
-                  <span className="mono text-sm">{clock(s.at)}</span>
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="person-name">{s.name}</span>
-                    <span className="person-sub">{[s.method, s.where].filter(Boolean).join(' · ') || s.staffId}</span>
-                  </span>
-                  {s.result === 'accepted' ? <span className="chip ok">{s.kind === 'out' ? 'Out' : 'In'}</span> : <span className="chip bad">{REFUSAL_LABELS[s.refusedReason ?? ''] ?? 'Refused'}</span>}
-                </li>
-              ))}
-            </ul>
+            <div className="rcards">
+              {scans.map((s) => {
+                const r = resultOf(s);
+                return (
+                  <div key={s.id} className="rcard rcard-col">
+                    <span className="flex justify-between gap-2">
+                      <strong className="t-sm">
+                        {clock12(s.at)} · {s.name}
+                      </strong>
+                      <span className={`badge ${r.cls}`}>{r.label}</span>
+                    </span>
+                    <span className="t-xs muted">
+                      {s.method ?? '—'} · {deviceOf(s)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
           </>
         )}
       </section>
+      <p className="t-xs muted m-0">
+        Showing {scans.length} of today’s scans{o.scans.length >= 200 ? ' (the latest 200)' : ''}. “Phone ··” is a short tag to tell phones apart; it does not identify the phone.
+      </p>
     </>
   );
 }

@@ -5,9 +5,9 @@ import { useState } from 'react';
 import type { CodesOverview } from '@a1/core/services';
 import { Toast } from '@/components/ui/Toast';
 import { postJson } from '@/lib/client-api';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, initials } from '@/lib/format';
 
-/** Requests to move someone's check-in to a new phone (only asked for while the one-phone rule is on). */
+/** Canvas Check-in codes → "Phone change requests": move someone's check-in to a new phone, or decline. */
 export function PhoneRequests({ requests }: { requests: CodesOverview['phoneRequests'] }) {
   const router = useRouter();
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -25,41 +25,42 @@ export function PhoneRequests({ requests }: { requests: CodesOverview['phoneRequ
   };
 
   return (
-    <section className="card" aria-labelledby="phones-title">
+    <section className="card" aria-labelledby="rq-t">
       <div className="card-head">
-        <div className="flex flex-col gap-0.5">
-          <h2 id="phones-title" className="t-h3">
-            New phone requests
-          </h2>
-          <span className="text-[13px] text-ink-3">Check the person really changed phones before moving their check-in.</span>
-        </div>
+        <h2 id="rq-t" className="t-h3">
+          Phone change requests
+        </h2>
+        <span className="count">{requests.length}</span>
       </div>
-      <ul>
-        {requests.map((r) => (
-          <li key={r.id} className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3 last:border-b-0">
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="font-medium">
+      {requests.length === 0 ? (
+        <p className="t-sm muted m-0 px-5 py-3.5">No requests waiting.</p>
+      ) : (
+        requests.map((r) => (
+          <div key={r.id} className="req">
+            <span className="avatar" aria-hidden="true">
+              {initials(r.name)}
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col">
+              <strong className="t-sm">
                 {r.name}
-                {r.staffId && <span className="badge no-dot mono ml-2">{r.staffId}</span>}
-              </span>
-              <span className="text-xs text-ink-3">Asked {formatDateTime(r.createdAt)}</span>
+                {r.staffId && ` · ${r.staffId}`}
+              </strong>
+              <span className="t-xs muted">Asked {formatDateTime(r.createdAt)}. Check they really changed phones.</span>
               {error?.id === r.id && (
                 <span className="err" role="alert">
                   {error.message}
                 </span>
               )}
             </span>
-            <span className="flex gap-2">
-              <button type="button" className="btn btn-outline btn-sm" disabled={busyId !== null} onClick={() => decide(r.id, r.name, 'decline')}>
-                Decline
-              </button>
-              <button type="button" className="btn btn-primary btn-sm" disabled={busyId !== null} onClick={() => decide(r.id, r.name, 'move')}>
-                Move to new phone
-              </button>
-            </span>
-          </li>
-        ))}
-      </ul>
+            <button type="button" className="btn btn-outline btn-sm" disabled={busyId !== null} onClick={() => void decide(r.id, r.name, 'decline')}>
+              Decline
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={busyId !== null} onClick={() => void decide(r.id, r.name, 'move')}>
+              Move
+            </button>
+          </div>
+        ))
+      )}
       {toast && <Toast message={toast} onClose={() => setToast('')} />}
     </section>
   );
