@@ -4,6 +4,10 @@ import { buildPermissionMap, coversScope, isAdministrator, missingGrants, scopeW
 import {
   accountCreate,
   checkDateOfBirth,
+  CODE128_PATTERNS,
+  CODE128_STOP,
+  code128Svg,
+  code128Values,
   createsSupervisorLoop,
   employeeContract,
   employeeFields,
@@ -64,6 +68,27 @@ describe('record scopes', () => {
     expect(isAdministrator(map(['manage_roles', 'all']))).toBe(true);
     expect(isAdministrator(map(['manage_roles', 'team']))).toBe(false);
     expect(isAdministrator(map(['manage_users', 'all']))).toBe(false);
+  });
+});
+
+describe('staff ID barcode (Code 128 B)', () => {
+  it('has 106 distinct symbols, each 11 modules wide with an even bar total', () => {
+    const widths = (p: string) => [...p].map(Number);
+    expect(new Set(CODE128_PATTERNS).size).toBe(106);
+    for (const p of CODE128_PATTERNS) {
+      const w = widths(p);
+      expect(w.reduce((a, b) => a + b, 0)).toBe(11);
+      expect((w[0]! + w[2]! + w[4]!) % 2).toBe(0);
+    }
+    expect(widths(CODE128_STOP).reduce((a, b) => a + b, 0)).toBe(13);
+  });
+
+  it('adds the start symbol and the weighted checksum, and refuses what it cannot encode', () => {
+    // 104 + 33·1 + 17·2 + 13·3 + 16·4 + 16·5 + 17·6 = 456, and 456 mod 103 = 44.
+    expect(code128Values('A1-001')).toEqual([104, 33, 17, 13, 16, 16, 17, 44]);
+    expect(code128Values('A1–001')).toBeNull();
+    expect(code128Svg('')).toBeNull();
+    expect(code128Svg('A1-001')).toMatch(/^<svg[^>]+viewBox="0 0 \d+ 40"/);
   });
 });
 
