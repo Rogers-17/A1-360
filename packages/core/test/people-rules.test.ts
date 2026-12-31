@@ -5,6 +5,8 @@ import {
   accountCreate,
   checkDateOfBirth,
   createsSupervisorLoop,
+  employeeContract,
+  employeePay,
   generateTemporaryPassword,
   normaliseLink,
   profileInput,
@@ -13,7 +15,7 @@ import {
   TEMP_PASSWORD_ALPHABET,
   TEMP_PASSWORD_LENGTH,
 } from '../src/people';
-import { processPhoto } from '../src/services';
+import { processPhoto, sniffDocument } from '../src/services';
 
 const map = (...grants: [string, 'all' | 'team' | 'projects'][]) => buildPermissionMap(grants.map(([code, scope]) => ({ code, scope })));
 
@@ -153,5 +155,27 @@ describe('photo processing', () => {
     await expect(processPhoto(Buffer.from('%PDF-1.7 not an image'))).rejects.toMatchObject({ status: 400 });
     const gif = await sharp({ create: { width: 10, height: 10, channels: 3, background: '#fff' } }).gif().toBuffer();
     await expect(processPhoto(gif)).rejects.toMatchObject({ message: 'Use a JPEG, PNG or WebP photo.' });
+  });
+});
+
+describe('documents and pay input (P3)', () => {
+  it('recognises PDF, JPEG and PNG by their first bytes, whatever the name', () => {
+    expect(sniffDocument(Buffer.from('%PDF-1.7 rest'))?.ext).toBe('pdf');
+    expect(sniffDocument(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0]))?.ext).toBe('jpg');
+    expect(sniffDocument(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]))?.ext).toBe('png');
+    expect(sniffDocument(Buffer.from('GIF89a'))).toBeNull();
+    expect(sniffDocument(Buffer.from('<html>'))).toBeNull();
+  });
+
+  it('takes salary as a plain amount and account numbers without symbols', () => {
+    expect(employeePay.parse({ basicSalary: '850.5' }).basicSalary).toBe('850.5');
+    expect(employeePay.parse({}).basicSalary).toBeNull();
+    expect(employeePay.safeParse({ basicSalary: '1,200' }).success).toBe(false);
+    expect(employeePay.safeParse({ accountNumber: '12<script>' }).success).toBe(false);
+  });
+
+  it('needs a known contract type', () => {
+    expect(employeeContract.safeParse({ contractType: 'forever' }).success).toBe(false);
+    expect(employeeContract.parse({ contractType: 'fixed_term', contractEndsOn: '2027-05-31' }).contractEndsOn).toBe('2027-05-31');
   });
 });

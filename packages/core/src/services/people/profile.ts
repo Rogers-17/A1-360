@@ -9,7 +9,22 @@ export type OwnProfile = {
   name: string;
   email: string;
   roles: string[];
-  employee: { staffId: string; jobTitle: string; department: string | null; supervisor: string | null; startDate: string | null } | null;
+  employee: {
+    id: number;
+    staffId: string;
+    jobTitle: string;
+    department: string | null;
+    supervisor: string | null;
+    startDate: string | null;
+    contractType: string;
+    contractEndsOn: string | null;
+    probationEndsOn: string | null;
+    workLocation: string;
+    qualification: string;
+    workExperience: string;
+  } | null;
+  /** My own bank and tax numbers (never my salary: HR keeps that). */
+  pay: { bankName: string; bankBranch: string; accountName: string; accountNumber: string; socialSecurityNo: string; taxId: string } | null;
   details: {
     dateOfBirth: string | null;
     showBirthday: boolean;
@@ -19,6 +34,11 @@ export type OwnProfile = {
     emergencyName: string | null;
     emergencyRelationship: string | null;
     emergencyPhone: string | null;
+    gender: 'female' | 'male' | null;
+    maritalStatus: 'single' | 'married' | 'divorced' | 'widowed' | null;
+    fatherName: string | null;
+    motherName: string | null;
+    permanentAddress: string;
     linkedinUrl: string | null;
     xUrl: string | null;
     facebookUrl: string | null;
@@ -42,11 +62,21 @@ export async function getOwnProfile(db: PrismaClient, userId: string): Promise<O
       roles: { select: { role: { select: { name: true } } } },
       employee: {
         select: {
+          id: true,
           staffId: true,
           jobTitle: true,
           startDate: true,
+          contractType: true,
+          contractEndsOn: true,
+          probationEndsOn: true,
+          workLocation: true,
+          qualification: true,
+          workExperience: true,
           department: { select: { name: true } },
           supervisor: { select: { user: { select: { name: true } } } },
+          pay: {
+            select: { bankName: true, bankBranch: true, accountName: true, accountNumber: true, socialSecurityNo: true, taxId: true },
+          },
         },
       },
       personalProfile: true,
@@ -60,13 +90,21 @@ export async function getOwnProfile(db: PrismaClient, userId: string): Promise<O
     roles: u.roles.map((r) => r.role.name).sort(),
     employee: u.employee
       ? {
+          id: u.employee.id,
           staffId: u.employee.staffId,
           jobTitle: u.employee.jobTitle,
           department: u.employee.department?.name ?? null,
           supervisor: u.employee.supervisor?.user.name ?? null,
           startDate: day(u.employee.startDate),
+          contractType: u.employee.contractType,
+          contractEndsOn: day(u.employee.contractEndsOn),
+          probationEndsOn: day(u.employee.probationEndsOn),
+          workLocation: u.employee.workLocation,
+          qualification: u.employee.qualification,
+          workExperience: u.employee.workExperience,
         }
       : null,
+    pay: u.employee?.pay ?? null,
     details: {
       dateOfBirth: day(p?.dateOfBirth ?? null),
       showBirthday: p?.showBirthday ?? true,
@@ -76,6 +114,11 @@ export async function getOwnProfile(db: PrismaClient, userId: string): Promise<O
       emergencyName: p?.emergencyName ?? null,
       emergencyRelationship: p?.emergencyRelationship ?? null,
       emergencyPhone: p?.emergencyPhone ?? null,
+      gender: p?.gender ?? null,
+      maritalStatus: p?.maritalStatus ?? null,
+      fatherName: p?.fatherName ?? null,
+      motherName: p?.motherName ?? null,
+      permanentAddress: p?.permanentAddress ?? '',
       linkedinUrl: p?.linkedinUrl ?? null,
       xUrl: p?.xUrl ?? null,
       facebookUrl: p?.facebookUrl ?? null,

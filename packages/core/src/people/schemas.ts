@@ -150,9 +150,69 @@ export const profileInput = z.object({
   emergencyName: optionalText(120),
   emergencyRelationship: optionalText(60),
   emergencyPhone: optionalPhone,
+  gender: z.enum(['female', 'male'], 'Choose from the list.').nullable().default(null),
+  maritalStatus: z.enum(['single', 'married', 'divorced', 'widowed'], 'Choose from the list.').nullable().default(null),
+  fatherName: optionalText(120),
+  motherName: optionalText(120),
+  permanentAddress: z.string().trim().max(200, 'At most 200 characters.').default(''),
   linkedinUrl: optionalText(200),
   xUrl: optionalText(200),
   facebookUrl: optionalText(200),
   websiteUrl: optionalText(200),
 });
 export type ProfileInput = z.infer<typeof profileInput>;
+
+// Employment and contract (P3) --------------------------------------------
+
+export const CONTRACT_TYPES = ['permanent', 'fixed_term', 'probation', 'casual', 'intern', 'consultant'] as const;
+export type ContractTypeValue = (typeof CONTRACT_TYPES)[number];
+
+const longText = (max: number) => z.string().trim().max(max, `At most ${max} characters.`).default('');
+
+/** HR's part of the record. Date order is checked in the service. */
+export const employeeContract = z.object({
+  contractType: z.enum(CONTRACT_TYPES, 'Choose a contract type from the list.'),
+  contractEndsOn: optionalDate,
+  probationEndsOn: optionalDate,
+  workLocation: longText(80),
+  qualification: longText(200),
+  workExperience: longText(500),
+  hrNotes: longText(1000),
+});
+export type EmployeeContract = z.infer<typeof employeeContract>;
+
+/** Bank, tax and pay. Salary is refused by the service while the policy switch is off. */
+export const employeePay = z.object({
+  bankName: longText(80),
+  bankBranch: longText(80),
+  accountName: longText(120),
+  accountNumber: z
+    .string()
+    .trim()
+    .max(40, 'At most 40 characters.')
+    .default('')
+    .refine((v) => v === '' || /^[0-9A-Za-z -]+$/.test(v), 'Digits, letters, spaces and dashes only.'),
+  payGrade: longText(40),
+  basicSalary: z
+    .string()
+    .trim()
+    .default('')
+    .refine((v) => v === '' || /^\d{1,10}(\.\d{1,2})?$/.test(v), 'An amount like 850 or 850.50 (no commas).')
+    .transform((v) => (v === '' ? null : v)),
+  salaryCurrency: z.enum(['USD', 'LRD'], 'Choose US$ or L$.').default('USD'),
+  socialSecurityNo: longText(40),
+  taxId: longText(40),
+});
+export type EmployeePayInput = z.infer<typeof employeePay>;
+
+export const DOCUMENT_TYPES = ['cv', 'id_document', 'contract', 'appointment_letter', 'certificate', 'resignation_letter', 'other'] as const;
+export type DocumentTypeValue = (typeof DOCUMENT_TYPES)[number];
+
+/** Types a person may upload to their own record. */
+export const SELF_DOCUMENT_TYPES: ReadonlyArray<DocumentTypeValue> = ['cv', 'id_document'];
+
+/** The upload's details travel in the query string; the body is the file. */
+export const documentUploadQuery = z.object({
+  type: z.enum(DOCUMENT_TYPES, 'Choose a document type.'),
+  title: requiredText(120, 'Give the document a title.'),
+});

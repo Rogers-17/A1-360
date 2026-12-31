@@ -6,3 +6,5 @@ export * from './photos';
 export * from './profile';
 export * from './roles';
 export * from './options';
+export * from './pay';
+export * from './documents';

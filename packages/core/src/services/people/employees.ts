@@ -1,9 +1,9 @@
 import { Prisma, type PrismaClient } from '../../generated/prisma/client';
 import { audit, diffFields } from '../../audit';
-import { can } from '../../auth/permissions';
+import { can, canForAll } from '../../auth/permissions';
 import { employeeTeamFilter, scopeWhere } from '../../auth/scope';
 import { createsSupervisorLoop } from '../../people/rules';
-import type { EmployeeFields } from '../../people/schemas';
+import type { EmployeeContract, EmployeeFields } from '../../people/schemas';
 import { conflict, invalid, notFound } from '../errors';
 import { checkCanClose, type Db, type PeopleActor } from './access';
 
@@ -22,13 +22,37 @@ export type EmployeeRow = {
 
 export type EmployeeDetail = EmployeeRow & {
   phone: string | null;
+  photoUpdatedAt: string | null;
   accountActive: boolean;
   endedAt: string | null;
   endReason: string | null;
   reports: { id: number; name: string }[];
   /** Only for people who manage employees (HR needs it in an emergency). */
   emergencyContact: { name: string | null; relationship: string | null; phone: string | null } | null;
+  /** Employment terms: seen by everyone who may see the record. */
+  contract: {
+    contractType: string;
+    contractEndsOn: string | null;
+    probationEndsOn: string | null;
+    workLocation: string;
+    qualification: string;
+    workExperience: string;
+  };
+  /** HR only: notes, and the personal details the person keeps in My profile. */
+  hrNotes: string | null;
+  personal: {
+    dateOfBirth: string | null;
+    gender: string | null;
+    maritalStatus: string | null;
+    fatherName: string | null;
+    motherName: string | null;
+    personalPhone: string | null;
+    address: string;
+    permanentAddress: string;
+  } | null;
   canManage: boolean;
+  /** HR with scope "all": may open the Pay tab. */
+  canManagePay: boolean;
 };
 
 export const toDate = (day: string | null) => (day ? new Date(`${day}T00:00:00Z`) : null);
@@ -121,6 +145,13 @@ export async function getEmployee(db: PrismaClient, actor: PeopleActor, id: numb
       phone: true,
       endedAt: true,
       endReason: true,
+      contractType: true,
+      contractEndsOn: true,
+      probationEndsOn: true,
+      workLocation: true,
+      qualification: true,
+      workExperience: true,
+      hrNotes: true,
       user: { select: { name: true, email: true, profile: { select: { isActive: true } }, personalProfile: true } },
       reports: { where: { isActive: true }, select: { id: true, user: { select: { name: true } } }, orderBy: { user: { name: 'asc' } } },
     },
@@ -130,12 +161,35 @@ export async function getEmployee(db: PrismaClient, actor: PeopleActor, id: numb
   return {
     ...toRow(e),
     phone: e.phone,
+    photoUpdatedAt: p?.photoKey && p.photoUpdatedAt ? p.photoUpdatedAt.toISOString() : null,
     accountActive: e.user.profile?.isActive ?? false,
     endedAt: e.endedAt?.toISOString() ?? null,
     endReason: e.endReason,
     reports: e.reports.map((r) => ({ id: r.id, name: r.user.name })),
     emergencyContact: canManage && p ? { name: p.emergencyName, relationship: p.emergencyRelationship, phone: p.emergencyPhone } : null,
+    contract: {
+      contractType: e.contractType,
+      contractEndsOn: fromDate(e.contractEndsOn),
+      probationEndsOn: fromDate(e.probationEndsOn),
+      workLocation: e.workLocation,
+      qualification: e.qualification,
+      workExperience: e.workExperience,
+    },
+    hrNotes: canManage ? e.hrNotes : null,
+    personal: canManage
+      ? {
+          dateOfBirth: fromDate(p?.dateOfBirth ?? null),
+          gender: p?.gender ?? null,
+          maritalStatus: p?.maritalStatus ?? null,
+          fatherName: p?.fatherName ?? null,
+          motherName: p?.motherName ?? null,
+          personalPhone: p?.personalPhone ?? null,
+          address: p?.address ?? '',
+          permanentAddress: p?.permanentAddress ?? '',
+        }
+      : null,
     canManage,
+    canManagePay: canForAll(actor.permissions, 'manage_employees'),
   };
 }
 
@@ -236,6 +290,87 @@ export async function updateEmployee(db: PrismaClient, actor: PeopleActor, id: n
     targetId: String(id),
     summary: `Changed the staff record of ${current.user.name}`,
     details: { before: diff.before, after: diff.after },
+  });
+}
+
+const CONTRACT_LABELS: Record<EmployeeContract['contractType'], string> = {
+  permanent: 'Permanent',
+  fixed_term: 'Fixed term',
+  probation: 'Probation',
+  casual: 'Casual',
+  intern: 'Intern',
+  consultant: 'Consultant',
+};
+
+/** HR's employment terms. HR notes are audited by name only, like personal details. */
+export async function updateEmployeeContract(db: PrismaClient, actor: PeopleActor, id: number, input: EmployeeContract): Promise<void> {
+  await findInScope(db, actor, id, 'manage_employees');
+  const current = await db.employee.findUniqueOrThrow({
+    where: { id },
+    select: {
+      startDate: true,
+      contractType: true,
+      contractEndsOn: true,
+      probationEndsOn: true,
+      workLocation: true,
+      qualification: true,
+      workExperience: true,
+      hrNotes: true,
+      user: { select: { name: true } },
+    },
+  });
+  const fields: Record<string, string> = {};
+  const start = fromDate(current.startDate);
+  if (input.contractType === 'fixed_term' && !input.contractEndsOn) fields.contractEndsOn = 'A fixed-term contract needs an end date.';
+  if (input.contractType === 'probation' && !input.probationEndsOn) fields.probationEndsOn = 'Say when the probation ends.';
+  if (start && input.contractEndsOn && input.contractEndsOn < start) fields.contractEndsOn = `The contract can’t end before the start date (${start}).`;
+  if (start && input.probationEndsOn && input.probationEndsOn < start) fields.probationEndsOn = `Probation can’t end before the start date (${start}).`;
+  if (input.contractEndsOn && input.probationEndsOn && input.probationEndsOn > input.contractEndsOn) {
+    fields.probationEndsOn = 'Probation can’t end after the contract does.';
+  }
+  if (Object.keys(fields).length > 0) throw invalid(fields);
+
+  const before = {
+    contractType: CONTRACT_LABELS[current.contractType],
+    contractEndsOn: fromDate(current.contractEndsOn),
+    probationEndsOn: fromDate(current.probationEndsOn),
+    workLocation: current.workLocation,
+    qualification: current.qualification,
+    workExperience: current.workExperience,
+  };
+  const after = { ...input, contractType: CONTRACT_LABELS[input.contractType] };
+  const diff = diffFields(before, {
+    contractType: after.contractType,
+    contractEndsOn: after.contractEndsOn,
+    probationEndsOn: after.probationEndsOn,
+    workLocation: after.workLocation,
+    qualification: after.qualification,
+    workExperience: after.workExperience,
+  });
+  const notesChanged = input.hrNotes !== current.hrNotes;
+  if (diff.changed.length === 0 && !notesChanged) return;
+
+  await db.employee.update({
+    where: { id },
+    data: {
+      contractType: input.contractType,
+      contractEndsOn: toDate(input.contractEndsOn),
+      probationEndsOn: toDate(input.probationEndsOn),
+      workLocation: input.workLocation,
+      qualification: input.qualification,
+      workExperience: input.workExperience,
+      hrNotes: input.hrNotes,
+    },
+  });
+  await audit(db, {
+    actorId: actor.userId,
+    ipAddress: actor.ipAddress,
+    userAgent: actor.userAgent,
+    action: 'employee.contract_updated',
+    targetType: 'employee',
+    targetId: String(id),
+    summary: `Changed the employment terms of ${current.user.name}${notesChanged ? ' (HR notes changed)' : ''}`,
+    details: { before: diff.before, after: { ...diff.after, ...(notesChanged ? { hrNotes: '(changed)' } : {}) } },
   });
 }
 
