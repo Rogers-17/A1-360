@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createLimiter } from '../src/middleware/rate-limit';
@@ -5,7 +8,7 @@ import { env, signedInApp } from './helpers';
 
 const UUID = '11111111-2222-4333-8444-555555555555';
 
-/** Every P2 route, with the permission it needs (null: only a session). */
+/** Every P2 and P3-record route, with the permission it needs (null: only a session; the service decides). */
 const ROUTES: { method: 'get' | 'post' | 'patch' | 'put' | 'delete'; path: string; needs: string | null }[] = [
   { method: 'get', path: '/api/v1/users', needs: 'manage_users' },
   { method: 'post', path: '/api/v1/users', needs: 'manage_users' },
@@ -37,6 +40,14 @@ const ROUTES: { method: 'get' | 'post' | 'patch' | 'put' | 'delete'; path: strin
   { method: 'get', path: '/api/v1/profile/security', needs: null },
   { method: 'get', path: '/api/v1/profile/activity', needs: null },
   { method: 'get', path: `/api/v1/people/${UUID}/photo`, needs: null },
+  // P3: the fuller staff record
+  { method: 'patch', path: '/api/v1/employees/1/contract', needs: 'manage_employees' },
+  { method: 'get', path: '/api/v1/employees/1/pay', needs: 'manage_employees' },
+  { method: 'put', path: '/api/v1/employees/1/pay', needs: 'manage_employees' },
+  { method: 'get', path: '/api/v1/employees/1/documents', needs: null },
+  { method: 'post', path: '/api/v1/employees/1/documents', needs: null },
+  { method: 'get', path: '/api/v1/employees/1/documents/1/file', needs: null },
+  { method: 'delete', path: '/api/v1/employees/1/documents/1', needs: 'manage_employees' },
 ];
 
 describe('people routes', () => {
@@ -97,6 +108,43 @@ describe('people routes', () => {
       .send(Buffer.alloc(8 * 1024 * 1024 + 1));
     expect(res.status).toBe(413);
     expect(res.body.error.code).toBe('too_large');
+  });
+
+  it('refuse a document over 10 MB with 413, and a bad type or title with 400', async () => {
+    const { app } = signedInApp([]);
+    const big = await request(app)
+      .post('/api/v1/employees/1/documents?type=cv&title=CV')
+      .set('origin', env.APP_URL)
+      .set('content-type', 'application/pdf')
+      .send(Buffer.alloc(10 * 1024 * 1024 + 1));
+    expect(big.status).toBe(413);
+    const badType = await request(app)
+      .post('/api/v1/employees/1/documents?type=payslip&title=CV')
+      .set('origin', env.APP_URL)
+      .set('content-type', 'application/pdf')
+      .send(Buffer.from('%PDF-1.4'));
+    expect(badType.status).toBe(400);
+    expect(badType.body.error.fields).toHaveProperty('type');
+  });
+});
+
+describe('photos', () => {
+  it('are sent from an uploads folder whose name starts with a dot', async () => {
+    const base = await mkdtemp(path.join(os.tmpdir(), 'a1360-'));
+    const uploads = path.join(base, '.uploads');
+    const key = `photos/${UUID}.jpg`;
+    try {
+      await mkdir(path.join(uploads, 'photos'), { recursive: true });
+      await writeFile(path.join(uploads, 'photos', `${UUID}.jpg`), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+      const personalProfile = { findUnique: async () => ({ photoKey: key, photoUpdatedAt: new Date() }) };
+      const { app } = signedInApp([], { personalProfile }, { UPLOADS_DIR: uploads });
+      const res = await request(app).get(`/api/v1/people/${UUID}/photo`);
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toBe('image/jpeg');
+      expect(res.headers['cache-control']).toBe('private, max-age=300');
+    } finally {
+      await rm(base, { recursive: true, force: true });
+    }
   });
 });
 

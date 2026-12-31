@@ -1,6 +1,26 @@
-import { Router } from 'express';
-import { accountCreate, departmentCreate, departmentUpdate, employeeFields, employeeListQuery, reasonInput, roleInput } from '@a1/core/people';
+import path from 'node:path';
+import express, { Router } from 'express';
 import {
+  accountCreate,
+  departmentCreate,
+  departmentUpdate,
+  documentUploadQuery,
+  employeeContract,
+  employeeFields,
+  employeeListQuery,
+  employeePay,
+  reasonInput,
+  roleInput,
+} from '@a1/core/people';
+import {
+  addDocument,
+  DOCUMENT_MAX_BYTES,
+  documentFile,
+  getEmployeePay,
+  listDocuments,
+  removeDocument,
+  updateEmployeeContract,
+  updateEmployeePay,
   createAccount,
   createDepartment,
   createRole,
@@ -19,7 +39,7 @@ import {
   updateRole,
 } from '@a1/core/services';
 import type { AppDeps } from '../deps';
-import { HttpError } from '../lib/http-error';
+import { HttpError, notFound } from '../lib/http-error';
 import { actorOf, idParam, parseQuery } from '../lib/params';
 import { parseBody } from '../lib/validate';
 import { requirePermission, requireSession } from '../middleware/session';
@@ -30,8 +50,11 @@ import { createdBody, sendAccountCreated } from './users';
  * the account forms need. Scoped reads and writes are filtered in the
  * services; these routes check the permission code first.
  */
+const DOCUMENT_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'application/octet-stream'];
+
 export function peopleRoutes(deps: AppDeps): Router {
   const router = Router();
+  const uploadsDir = path.resolve(deps.env.UPLOADS_DIR);
   // Only this router's own paths, so an unknown /api/v1 path stays a 404.
   router.use(['/permissions', '/roles', '/people/options', '/employees', '/departments'], requireSession(deps));
 
@@ -89,6 +112,52 @@ export function peopleRoutes(deps: AppDeps): Router {
     const id = idParam(req);
     await reinstateEmployee(deps.db, actorOf(req), id, parseBody(reasonInput, req.body).reason);
     res.json({ employee: await getEmployee(deps.db, actorOf(req), id) });
+  });
+
+  // Employment terms, pay and documents (P3) ----------------------------------
+  router.patch('/employees/:id/contract', requirePermission('manage_employees'), async (req, res) => {
+    const id = idParam(req);
+    await updateEmployeeContract(deps.db, actorOf(req), id, parseBody(employeeContract, req.body));
+    res.json({ employee: await getEmployee(deps.db, actorOf(req), id) });
+  });
+  // Pay: the service also requires manage_employees for everyone (404 otherwise).
+  router.get('/employees/:id/pay', requirePermission('manage_employees'), async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({ pay: await getEmployeePay(deps.db, actorOf(req), idParam(req)) });
+  });
+  router.put('/employees/:id/pay', requirePermission('manage_employees'), async (req, res) => {
+    const id = idParam(req);
+    const changed = await updateEmployeePay(deps.db, actorOf(req), id, parseBody(employeePay, req.body));
+    res.set('Cache-Control', 'no-store');
+    res.json({ changed, pay: await getEmployeePay(deps.db, actorOf(req), id) });
+  });
+  // Documents: who may see or add which is worked out per record in the service
+  // (HR, the person, their supervisor), so these need only a session.
+  router.get('/employees/:id/documents', async (req, res) => {
+    res.json(await listDocuments(deps.db, actorOf(req), idParam(req)));
+  });
+  router.post('/employees/:id/documents', express.raw({ type: DOCUMENT_TYPES, limit: DOCUMENT_MAX_BYTES }), async (req, res) => {
+    const id = idParam(req);
+    const query = parseQuery(documentUploadQuery, req.query);
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+      throw new HttpError(400, 'invalid_document', 'Choose a PDF, JPEG or PNG file to upload.');
+    }
+    res.status(201).json({ document: await addDocument(deps.db, actorOf(req), id, query, req.body, uploadsDir) });
+  });
+  router.get('/employees/:id/documents/:docId/file', async (req, res) => {
+    const found = await documentFile(deps.db, actorOf(req), idParam(req), idParam(req, 'docId'));
+    res.attachment(found.downloadName);
+    res.sendFile(
+      found.key,
+      { root: uploadsDir, dotfiles: 'deny', headers: { 'Content-Type': found.mimeType, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } },
+      (error) => {
+        if (error && !res.headersSent) res.status(404).json(notFound('No such document.').toBody());
+      },
+    );
+  });
+  router.delete('/employees/:id/documents/:docId', requirePermission('manage_employees'), async (req, res) => {
+    await removeDocument(deps.db, actorOf(req), idParam(req), idParam(req, 'docId'), uploadsDir);
+    res.json({ ok: true });
   });
 
   // Departments ----------------------------------------------------------------
