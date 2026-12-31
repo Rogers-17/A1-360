@@ -26,6 +26,17 @@ Needs Node 22 or newer and MySQL 8 (Workbench is fine).
    ```
 4. Start both apps: `npm run dev`. The web app runs at http://localhost:3360 and the API at http://localhost:4360.
 
+### Testing check-in on a phone
+
+Phone browsers only open the camera on an https page, so the in-page scanner needs https even on the office network:
+
+1. Find this PC's address on the network (`ipconfig`, for example `192.168.1.20`).
+2. In `.env`, set `APP_URL="https://192.168.1.20:3360"` while you test. Sign-in and the API only accept requests from `APP_URL`. Put it back to `http://localhost:3360` afterwards.
+3. Run `npm run dev:https`. Next.js makes a self-signed certificate on first run.
+4. On the phone (same Wi-Fi), open `https://192.168.1.20:3360`, accept the certificate warning, sign in and open Check in. Windows may ask to allow Node through the firewall.
+
+Production is already on https, so none of this is needed there.
+
 ## Checks
 
 ```

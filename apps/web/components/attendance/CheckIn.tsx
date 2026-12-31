@@ -1,10 +1,26 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { CheckInResult } from '@a1/core/services';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { CheckInResult, MyAttendance, RuleNote } from '@a1/core/services';
+import { Avatar } from '@/components/ui/Avatar';
+import { Icon } from '@/components/ui/Icon';
+import { Toast } from '@/components/ui/Toast';
 import { patchJson, postJson } from '@/lib/client-api';
-import { clock } from '@/lib/attendance-labels';
+import { clock12, minutes12, ruleLine } from '@/lib/attendance-labels';
+import { TIME_ZONE } from '@/lib/format';
+import { CAMERA_MESSAGES, cameraBlocker, QrScanner, type CameraProblem } from './QrScanner';
+
+export type CheckInPerson = {
+  userId: string;
+  name: string;
+  staffId: string | null;
+  department: string | null;
+  photoUpdatedAt: string | null;
+  gender: 'male' | 'female' | null;
+};
+
+type Today = Pick<MyAttendance['today'], 'checkedIn' | 'firstIn' | 'lastScanAt'>;
 
 type State =
   | { kind: 'ready' }
@@ -12,13 +28,13 @@ type State =
   | { kind: 'working' }
   | { kind: 'done'; result: CheckInResult }
   | { kind: 'refused'; code: string; message: string }
+  | { kind: 'camera'; problem: CameraProblem }
   | { kind: 'error'; message: string };
 
-type Detector = { detect: (source: HTMLVideoElement) => Promise<{ rawValue: string }[]> };
-type DetectorClass = new (options: { formats: string[] }) => Detector;
+type ToastState = { title: string; message: string } | null;
 
-const detectorClass = () => (typeof window !== 'undefined' ? ((window as unknown as { BarcodeDetector?: DetectorClass }).BarcodeDetector ?? null) : null);
-const subscribe = () => () => {};
+/** Refusals where scanning again is the fix (canvas "That code didn't work"). */
+const RESCAN = new Set(['code_unknown', 'code_expired', 'code_stopped', 'too_many_attempts']);
 
 /** The phone's id for one code, kept for the session so a reload or double tap records once. */
 function requestIdFor(code: string): string {
@@ -43,193 +59,325 @@ function codeFrom(scanned: string): string {
   }
 }
 
-export function CheckIn({ code, firstName }: { code: string | null; firstName: string }) {
+const noop = () => () => {};
+
+/** The current half-minute, client-side only (0 on the server), so the header clock never mismatches on hydration. */
+function useTick(): number {
+  return useSyncExternalStore(
+    (onChange) => {
+      const timer = window.setInterval(onChange, 15_000);
+      return () => window.clearInterval(timer);
+    },
+    () => Math.floor(Date.now() / 30_000),
+    () => 0,
+  );
+}
+
+const dayHeading = (now: Date) => new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: TIME_ZONE }).format(now);
+
+/** "Work starts 8:00 AM. After 8:15 AM counts as late (draft rule)." (canvas MobileCheckIn), or why lateness isn't judged. */
+function phoneRuleLine(rules: RuleNote): string {
+  const l = rules.lateness;
+  if (!l.judged) return ruleLine(rules);
+  return `Work starts ${minutes12(l.startMinutes)}. After ${minutes12(l.startMinutes + l.graceMinutes)} counts as late${rules.latenessDraft ? ' (draft rule)' : ''}.`;
+}
+
+type Props = {
+  code: string | null;
+  person: CheckInPerson;
+  today: Today | null;
+  rules: RuleNote | null;
+};
+
+/** Phone check-in (canvas MobileCheckIn): scan the door code, see who was recorded and how. */
+export function CheckIn({ code, person, today: initialToday, rules }: Props) {
   const [state, setState] = useState<State>(code ? { kind: 'working' } : { kind: 'ready' });
-  const canScan = useSyncExternalStore(subscribe, () => detectorClass() !== null && !!navigator.mediaDevices, () => false);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
+  const [today, setToday] = useState<Today | null>(initialToday);
+  const [checkingOut, setCheckingOut] = useState(Boolean(initialToday?.checkedIn));
+  const [toast, setToast] = useState<ToastState>(null);
+  const blocker = useSyncExternalStore(noop, cameraBlocker, () => null);
   const started = useRef(false);
+  const tick = useTick();
+  const closeToast = useCallback(() => setToast(null), []);
 
   const submit = async (value: string) => {
+    setState({ kind: 'working' });
     const result = await postJson<{ checkIn: CheckInResult }>('/api/v1/attendance/check-in', { code: value, requestId: requestIdFor(value) });
     // The code has done its job: take it out of the address bar.
     window.history.replaceState(null, '', '/check-in');
-    if (result.ok) setState({ kind: 'done', result: result.data.checkIn });
-    else if (result.status === 409 || result.status === 429) setState({ kind: 'refused', code: result.code, message: result.message });
+    if (result.ok) {
+      const r = result.data.checkIn;
+      setState({ kind: 'done', result: r });
+      setToday((t) => (r.kind === 'in' ? { checkedIn: true, firstIn: t?.firstIn ?? r.at, lastScanAt: r.at } : { checkedIn: false, firstIn: t?.firstIn ?? null, lastScanAt: r.at }));
+      setCheckingOut(r.kind === 'in');
+      setToast(
+        r.kind === 'in'
+          ? { title: 'Checked in', message: `Checked in at ${clock12(r.at)} at ${r.place}.` }
+          : { title: 'Checked out', message: `Checked out at ${clock12(r.at)}. See you tomorrow.` },
+      );
+    } else if (result.status === 409 || result.status === 429) setState({ kind: 'refused', code: result.code, message: result.message });
     else setState({ kind: 'error', message: result.message });
   };
 
   useEffect(() => {
     if (!code || started.current) return;
     started.current = true;
+    // Runs once, for the code the page was opened with.
     void submit(code);
   }, [code]);
 
-  const stopCamera = () => {
-    streamRef.current?.getTracks().forEach((t) => t.stop());
-    streamRef.current = null;
+  const scan = () => {
+    setToast(null);
+    setState(blocker ? { kind: 'camera', problem: blocker } : { kind: 'scanning' });
   };
-  useEffect(() => stopCamera, []);
 
-  const scan = async () => {
-    const Klass = detectorClass();
-    if (!Klass) return;
-    setState({ kind: 'scanning' });
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-      streamRef.current = stream;
-      const video = videoRef.current;
-      if (!video) return stopCamera();
-      video.srcObject = stream;
-      await video.play();
-      const detector = new Klass({ formats: ['qr_code'] });
-      const tick = async () => {
-        if (!streamRef.current) return;
-        const found = await detector.detect(video).catch(() => []);
-        if (found[0]?.rawValue) {
-          stopCamera();
-          setState({ kind: 'working' });
-          await submit(codeFrom(found[0].rawValue));
-          return;
-        }
-        setTimeout(() => void tick(), 250);
-      };
-      void tick();
-    } catch {
-      stopCamera();
-      setState({ kind: 'error', message: 'The camera could not be opened. Allow camera access, or scan the code with your phone’s camera app.' });
-    }
-  };
+  const now = tick ? new Date(tick * 30_000) : null;
+  const todayBadge = !today ? null : today.checkedIn ? (
+    <span className="badge b-success">Checked in · {today.firstIn ? clock12(today.firstIn) : ''}</span>
+  ) : today.lastScanAt ? (
+    <span className="badge b-brand">Checked out · {clock12(today.lastScanAt)}</span>
+  ) : (
+    <span className="badge">Not checked in yet</span>
+  );
 
   return (
     <div className="checkin">
-      {state.kind === 'ready' && (
-        <section className="card big" aria-labelledby="ci-title">
-          <h1 id="ci-title" className="t-h2">
-            Hello{firstName ? `, ${firstName}` : ''}
-          </h1>
-          <p className="text-sm text-ink-3">Scan the code on the door screen to check in or out.</p>
-          {canScan ? (
-            <button type="button" className="btn btn-primary btn-lg w-full" onClick={() => void scan()}>
+      <header className="ci-top">
+        <span className="ci-sub">{now ? `${dayHeading(now)} · ${clock12(now.toISOString())}` : '\u00a0'}</span>
+        <h1 className="ci-name">Check in · {person.name}</h1>
+        {person.department && <span className="ci-sub">{person.department}</span>}
+      </header>
+
+      <div className="ci-content">
+        {state.kind === 'ready' && (
+          <>
+            {(todayBadge || rules) && (
+              <div className="ci-panel">
+                {todayBadge && (
+                  <span className="ci-row">
+                    <span>Today</span>
+                    {todayBadge}
+                  </span>
+                )}
+                {rules && <span className="t-sm muted-2">{phoneRuleLine(rules)}</span>}
+              </div>
+            )}
+            <button type="button" className="btn btn-primary ci-big" onClick={scan}>
+              <Icon name="scan" className="ico ico-lg" />
               Scan the door code
             </button>
-          ) : (
-            <p className="text-sm text-ink">Open your phone’s camera and point it at the door code. The link it shows brings you back here.</p>
-          )}
-        </section>
-      )}
+            <p className="ci-note">At the office: scan the code on the reception screen.</p>
+          </>
+        )}
 
-      {/* The camera preview, mounted always so scan() can reach it; nothing is recorded or uploaded. */}
-      <video ref={videoRef} className="w-full rounded-lg bg-navy-900" playsInline muted hidden={state.kind !== 'scanning'} />
-      {state.kind === 'scanning' && (
-        <section className="card big" aria-label="Scanning">
-          <p className="text-sm text-ink-3">Point the camera at the code on the door screen.</p>
-          <button
-            type="button"
-            className="btn btn-outline w-full"
-            onClick={() => {
-              stopCamera();
-              setState({ kind: 'ready' });
-            }}
-          >
-            Cancel
-          </button>
-        </section>
-      )}
-
-      {state.kind === 'working' && (
-        <section className="card big" aria-live="polite">
-          <p className="t-h3">Checking…</p>
-        </section>
-      )}
-
-      {state.kind === 'done' && <Done result={state.result} />}
-
-      {state.kind === 'refused' && <Refused code={state.code} message={state.message} canScan={canScan} onScan={() => void scan()} />}
-
-      {state.kind === 'error' && (
-        <section className="card big" role="alert">
-          <p className="t-h3">That didn’t go through</p>
-          <p className="text-sm text-ink-3">{state.message}</p>
-          {canScan && (
-            <button type="button" className="btn btn-primary w-full" onClick={() => void scan()}>
-              Scan again
+        {state.kind === 'scanning' && (
+          <>
+            <QrScanner
+              hint={checkingOut ? 'Point at the code on the reception screen to check out' : 'Point at the code on the reception screen'}
+              onResult={(text) => void submit(codeFrom(text))}
+              onProblem={(problem) => setState({ kind: 'camera', problem })}
+            />
+            <button type="button" className="btn btn-ghost" onClick={() => setState({ kind: 'ready' })}>
+              Cancel
             </button>
-          )}
-        </section>
-      )}
-      {state.kind === 'scanning' ? null : (
-        <Link href="/attendance" className="btn btn-ghost">
-          My attendance
+          </>
+        )}
+
+        {state.kind === 'working' && (
+          <div className="ci-panel text-center" aria-live="polite">
+            <strong className="ci-title">Checking…</strong>
+          </div>
+        )}
+
+        {state.kind === 'done' && (
+          <Done
+            result={state.result}
+            person={person}
+            onToast={setToast}
+            onCheckOut={() => {
+              setCheckingOut(true);
+              scan();
+            }}
+          />
+        )}
+
+        {state.kind === 'refused' &&
+          (state.code === 'device_tied' ? (
+            <OtherPhone name={person.name} onToast={setToast} />
+          ) : (
+            <>
+              <div className="ci-panel text-center" role="alert">
+                <span className="state-ico no">
+                  <Icon name="alert" className="ico" />
+                </span>
+                <strong className="ci-title">{RESCAN.has(state.code) ? 'That code didn’t work' : 'Not recorded'}</strong>
+                <p className="t-body muted-2 m-0">{state.message}</p>
+                <p className="t-sm muted m-0">{checkingOut ? 'You are not checked out yet.' : 'You are not checked in yet.'}</p>
+              </div>
+              <button type="button" className="btn btn-primary ci-big" onClick={scan}>
+                Scan the screen again
+              </button>
+            </>
+          ))}
+
+        {state.kind === 'camera' && (
+          <>
+            <div className="ci-panel text-center" role="alert">
+              <span className="state-ico inf">
+                <Icon name="scan" className="ico" />
+              </span>
+              <strong className="ci-title">The camera didn’t open</strong>
+              <p className="t-body muted-2 m-0">{CAMERA_MESSAGES[state.problem]}</p>
+            </div>
+            {(state.problem === 'denied' || state.problem === 'failed') && (
+              <button type="button" className="btn btn-primary ci-big" onClick={scan}>
+                Try again
+              </button>
+            )}
+            <button type="button" className="btn btn-ghost" onClick={() => setState({ kind: 'ready' })}>
+              Back
+            </button>
+          </>
+        )}
+
+        {state.kind === 'error' && (
+          <>
+            <div className="ci-panel text-center" role="alert">
+              <span className="state-ico no">
+                <Icon name="alert" className="ico" />
+              </span>
+              <strong className="ci-title">That didn’t go through</strong>
+              <p className="t-body muted-2 m-0">{state.message}</p>
+            </div>
+            <button type="button" className="btn btn-primary ci-big" onClick={scan}>
+              Scan the screen again
+            </button>
+          </>
+        )}
+      </div>
+
+      <nav className="ci-tabbar" aria-label="App">
+        <Link href="/check-in" aria-current="page">
+          <Icon name="scan" />
+          Check in
         </Link>
-      )}
+        <Link href="/attendance">
+          <Icon name="me" />
+          Me
+        </Link>
+      </nav>
+
+      {toast && <Toast title={toast.title} message={toast.message} onClose={closeToast} />}
     </div>
   );
 }
 
-function Done({ result }: { result: CheckInResult }) {
+function Done({ result, person, onToast, onCheckOut }: { result: CheckInResult; person: CheckInPerson; onToast: (t: ToastState) => void; onCheckOut: () => void }) {
   const [reason, setReason] = useState('');
-  const [saved, setSaved] = useState(false);
+  const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
-  const save = async () => {
-    const r = await patchJson(`/api/v1/attendance/scans/${result.scanId}/late-reason`, { reason });
-    if (r.ok) setSaved(true);
-    else setError(r.message);
+  const [busy, setBusy] = useState(false);
+
+  const send = async () => {
+    if (!reason.trim()) return onToast({ title: 'No reason added', message: 'Nothing to send: the reason is optional.' });
+    setBusy(true);
+    const r = await patchJson(`/api/v1/attendance/scans/${result.scanId}/late-reason`, { reason: reason.trim() });
+    setBusy(false);
+    if (!r.ok) return setError(r.message);
+    setSent(true);
+    setError('');
+    onToast({ title: 'Reason sent', message: 'Your reason is with HR.' });
   };
+
+  const isIn = result.kind === 'in';
+  const badge = !isIn ? { label: 'Day complete', cls: 'b-brand' } : result.late ? { label: 'Late', cls: 'b-warning' } : { label: 'On time', cls: 'b-success' };
+
   return (
-    <section className="card big" aria-live="polite">
-      <span className={`chip ${result.late ? 'warn' : 'ok'}`}>{result.kind === 'in' ? (result.late ? 'Checked in late' : 'Checked in') : 'Checked out'}</span>
-      <span className="time">{clock(result.at)}</span>
-      <span className="text-sm text-ink-3">
-        {result.place} · {result.methodLabel}
-      </span>
-      {result.late && !saved && (
+    <>
+      <div className="ci-panel ci-done" aria-live="polite">
+        {/* Who was recorded, as SmartSchool shows it after a scan. */}
+        <Avatar userId={person.userId} name={person.name} photoUpdatedAt={person.photoUpdatedAt} gender={person.gender} className="ci-photo" />
+        <span className="ci-person">
+          <strong>{person.name}</strong>
+          {person.staffId && <span className="mono t-sm muted-2">{person.staffId}</span>}
+        </span>
+        <strong className="ci-title">{isIn ? 'Checked in' : 'Checked out'}</strong>
+        <span className={`badge ${badge.cls} self-center`}>{badge.label}</span>
+        <div className="ci-rows">
+          <span className="ci-row">
+            <span>Time</span>
+            <strong>{clock12(result.at)}</strong>
+          </span>
+          <span className="ci-row">
+            <span>Where</span>
+            <strong>{result.place}</strong>
+          </span>
+          <span className="ci-row">
+            <span>How</span>
+            <strong>{result.methodLabel}</strong>
+          </span>
+        </div>
+      </div>
+
+      {isIn && result.late && !sent && (
         <form
-          className="flex w-full flex-col gap-2 text-left"
+          className="ci-panel"
           onSubmit={(e) => {
             e.preventDefault();
-            void save();
+            void send();
           }}
         >
-          <label htmlFor="late-reason" className="text-sm font-medium">
-            Want to say why? (optional)
+          <label className="field">
+            Add a reason (optional)
+            <textarea className="textarea" rows={3} maxLength={200} placeholder="For example: the bus broke down." value={reason} onChange={(e) => setReason(e.target.value)} />
+            <span className="hint">HR sees it with your check-in. It does not change the time.</span>
           </label>
-          <textarea id="late-reason" className="textarea" rows={2} maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} />
           {error && <span className="err">{error}</span>}
-          <button type="submit" className="btn btn-outline" disabled={reason.trim().length === 0}>
-            Add the reason
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            Send reason
           </button>
         </form>
       )}
-      {saved && <span className="text-sm text-ink-3">Thanks, your reason was added.</span>}
-    </section>
+
+      {isIn && (
+        <>
+          <button type="button" className="btn btn-outline ci-big" onClick={onCheckOut}>
+            Check out
+          </button>
+          <p className="ci-note">Check out the same way at the end of the day: scan the door code at the office.</p>
+        </>
+      )}
+    </>
   );
 }
 
-function Refused({ code, message, canScan, onScan }: { code: string; message: string; canScan: boolean; onScan: () => void }) {
-  const [asked, setAsked] = useState<'no' | 'sent' | 'error'>('no');
+function OtherPhone({ name, onToast }: { name: string; onToast: (t: ToastState) => void }) {
+  const [asked, setAsked] = useState(false);
+  const [error, setError] = useState('');
   const ask = async () => {
     const r = await postJson<{ status: string }>('/api/v1/attendance/me/phone-request', {});
-    setAsked(r.ok ? 'sent' : 'error');
+    if (!r.ok) return setError(r.message);
+    setAsked(true);
+    setError('');
+    onToast({ title: 'Request sent', message: 'Your request is with HR. Scan again once it has been moved.' });
   };
-  const rescan = code === 'code_expired' || code === 'code_unknown' || code === 'too_many_attempts';
   return (
-    <section className="card big" role="alert">
-      <span className="chip bad">Not recorded</span>
-      <p className="text-base text-ink">{message}</p>
-      {code === 'device_tied' && asked === 'no' && (
-        <button type="button" className="btn btn-primary w-full" onClick={() => void ask()}>
-          Ask HR to move it to this phone
-        </button>
-      )}
-      {asked === 'sent' && <p className="text-sm text-ink-3">Sent. HR will move it; then scan again.</p>}
-      {asked === 'error' && <p className="err">The request could not be sent. Tell HR.</p>}
-      {rescan && canScan && (
-        <button type="button" className="btn btn-primary w-full" onClick={onScan}>
-          Scan again
-        </button>
-      )}
-      {rescan && !canScan && <p className="text-sm text-ink-3">Scan the door screen again with your phone’s camera.</p>}
-    </section>
+    <>
+      <div className="ci-panel text-center" role="alert">
+        <span className="state-ico inf">
+          <Icon name="phone" className="ico" />
+        </span>
+        <strong className="ci-title">Your account checks in from another phone</strong>
+        <p className="t-body muted-2 m-0">
+          Check-ins for {name} are tied to the phone first used to check in. This stops anyone checking in for a colleague. If you have a new phone, HR can move it.
+        </p>
+      </div>
+      {asked && <span className="badge b-info self-center">Request sent · with HR</span>}
+      {error && <span className="err text-center">{error}</span>}
+      <button type="button" className="btn btn-primary ci-big" onClick={() => void ask()} disabled={asked}>
+        Ask HR to move it to this phone
+      </button>
+      <p className="ci-note">Until then, check in from your usual phone, or ask HR to record today for you.</p>
+    </>
   );
 }

@@ -10,6 +10,9 @@ const nextConfig: NextConfig = {
   // Components and partial prefetching are left off.
   poweredByHeader: false,
   transpilePackages: ['@a1/core'],
+  // `npm run dev:https` on a phone over the office network (README). Only the
+  // dev server reads this.
+  allowedDevOrigins: ['192.168.*.*', '10.*.*.*', '172.*.*.*'],
   // The browser only ever talks to this origin: /api/* is passed through to
   // the API, so the session cookie stays first-party.
   async rewrites() {
