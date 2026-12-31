@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { can } from '@a1/core/auth';
 import type { CodesOverview, PolicyView, ScanLogRow } from '@a1/core/services';
+import { AttendanceEmails } from '@/components/attendance/AttendanceEmails';
 import { PhoneRequests } from '@/components/attendance/PhoneRequests';
 import { MakePrintedCode, PrintedCodesPanel } from '@/components/attendance/PrintedCodesPanel';
 import { ScreensPanel } from '@/components/attendance/ScreensPanel';
@@ -15,17 +16,19 @@ import { apiGet, getMe } from '@/lib/server-api';
 
 export const metadata = { title: 'Check-in codes — Human Resources' };
 
-/** Today's scans chips (canvas: All · Door code · Printed code · Refused; Site GPS and Staff card come later). */
+/** Today's scans chips (canvas: All · Door code · Printed code · Refused, plus Staff card for the door tablets' card reader; Site GPS comes later). */
 const CHIPS = [
   { key: '', label: 'All' },
   { key: 'door', label: 'Door code' },
   { key: 'printed', label: 'Printed code' },
+  { key: 'card', label: 'Staff card' },
   { key: 'refused', label: 'Refused' },
 ] as const;
 type ChipKey = (typeof CHIPS)[number]['key'];
 const MATCH: Record<Exclude<ChipKey, ''>, (s: ScanLogRow) => boolean> = {
   door: (s) => s.result === 'accepted' && s.methodKey === 'door_screen',
   printed: (s) => s.result === 'accepted' && s.methodKey === 'printed_code',
+  card: (s) => s.result === 'accepted' && s.methodKey === 'staff_card',
   refused: (s) => s.result === 'refused',
 };
 
@@ -33,7 +36,7 @@ const resultOf = (s: ScanLogRow) =>
   s.result === 'accepted'
     ? { label: s.kind === 'out' ? 'Checked out' : 'Checked in', cls: 'b-success' }
     : { label: `Refused: ${(REFUSAL_LABELS[s.refusedReason ?? ''] ?? 'not accepted').toLowerCase()}`, cls: 'b-danger' };
-const deviceOf = (s: ScanLogRow) => `${s.device ? `Phone ··${s.device}` : 'Unknown phone'} · ${s.where ?? '—'}`;
+const deviceOf = (s: ScanLogRow) => `${s.methodKey === 'staff_card' ? 'Card reader' : s.device ? `Phone ··${s.device}` : 'Unknown phone'} · ${s.where ?? '—'}`;
 
 /** HR → Check-in codes (canvas CheckInCodes): door screens, printable codes, the rules, phone changes and today's scans. */
 export default async function CheckInCodesPage({ searchParams }: PageProps<'/hr/check-in-codes'>) {
@@ -74,6 +77,7 @@ export default async function CheckInCodesPage({ searchParams }: PageProps<'/hr/
           <span className="t-num">{k.checkedIn.total}</span>
           <span className="t-xs muted">
             Door code {k.checkedIn.door} · Printed code {k.checkedIn.printed}
+            {k.checkedIn.card > 0 && <> · Staff card {k.checkedIn.card}</>}
           </span>
         </div>
         <div className="card kpi">
@@ -148,6 +152,7 @@ export default async function CheckInCodesPage({ searchParams }: PageProps<'/hr/
               </>
             )}
           </section>
+          <AttendanceEmails emails={o.emails} absenceAt={rules.absenceEmailAt} />
           <PhoneRequests requests={o.phoneRequests} />
         </aside>
       </div>
