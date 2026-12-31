@@ -39,6 +39,8 @@ export type EmployeeListQuery = {
 
 export type EmployeeDetail = EmployeeRow & {
   phone: string | null;
+  /** The account's role names (identity card). */
+  roles: string[];
   photoUpdatedAt: string | null;
   accountActive: boolean;
   endedAt: string | null;
@@ -200,7 +202,15 @@ export async function getEmployee(db: PrismaClient, actor: PeopleActor, id: numb
       qualification: true,
       workExperience: true,
       hrNotes: true,
-      user: { select: { name: true, email: true, profile: { select: { isActive: true } }, personalProfile: true } },
+      user: {
+        select: {
+          name: true,
+          email: true,
+          profile: { select: { isActive: true } },
+          personalProfile: true,
+          roles: { select: { role: { select: { name: true } } }, orderBy: { role: { name: 'asc' } } },
+        },
+      },
       reports: { where: { isActive: true }, select: { id: true, user: { select: { name: true } } }, orderBy: { user: { name: 'asc' } } },
     },
   });
@@ -209,6 +219,7 @@ export async function getEmployee(db: PrismaClient, actor: PeopleActor, id: numb
   return {
     ...toRow(e, new Date().toISOString().slice(0, 10)),
     phone: e.phone,
+    roles: e.user.roles.map((r) => r.role.name),
     photoUpdatedAt: p?.photoKey && p.photoUpdatedAt ? p.photoUpdatedAt.toISOString() : null,
     accountActive: e.user.profile?.isActive ?? false,
     endedAt: e.endedAt?.toISOString() ?? null,
