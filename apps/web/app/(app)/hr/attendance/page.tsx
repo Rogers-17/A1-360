@@ -9,7 +9,7 @@ import { LoadError } from '@/components/settings/LoadError';
 import { Avatar } from '@/components/ui/Avatar';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
-import { clock, monthLabel, ruleLine, shiftMonth } from '@/lib/attendance-labels';
+import { clock, monthLabel, rulesSummary, shiftMonth } from '@/lib/attendance-labels';
 import { firstParam, formatDate, queryString, todayInMonrovia } from '@/lib/format';
 import { apiGet, getMe } from '@/lib/server-api';
 
@@ -121,7 +121,7 @@ async function TodayTab({ sp, today }: { sp: Sp; today: string }) {
             <h2 id="roll-title" className="t-h3">
               {r.isToday ? 'Who is in today' : `Who was in on ${formatDate(r.date)}`}
             </h2>
-            <span className="text-[13px] text-ink-3">{ruleLine(r.rules)}</span>
+            <span className="text-[13px] text-ink-3">{rulesSummary(r.rules)}</span>
           </div>
         </div>
         <form className="toolbar" method="get" aria-label="Filter the roll-call">
@@ -177,7 +177,11 @@ async function TodayTab({ sp, today }: { sp: Sp; today: string }) {
                       </td>
                       <td>{row.department ?? '—'}</td>
                       <td>
-                        <StatusChip status={row.status} />
+                        <span className="flex flex-wrap gap-1">
+                          <StatusChip status={row.status} />
+                          {row.late && row.status !== 'late' && <span className="chip warn">Late</span>}
+                          {row.leftEarly && <span className="chip warn">Left early</span>}
+                        </span>
                       </td>
                       <td className="mono">{timeCell(row)}</td>
                       <td>{row.method ?? '—'}</td>
@@ -227,7 +231,9 @@ async function MonthTab({ sp, today, canExport }: { sp: Sp; today: string; canEx
           <h2 id="grid-title" className="t-h3">
             {monthLabel(g.month)}
           </h2>
-          <span className="text-[13px] text-ink-3">P present · O off-site · A absent · L leave · E excused · H holiday · R rest day · amber = late</span>
+          <span className="text-[13px] text-ink-3">
+            P present · ½ half day · O off-site · A absent · L leave · E excused · H holiday · R rest day · amber = late · dotted = left early
+          </span>
         </div>
         <span className="flex flex-wrap gap-2">
           <Link href={href(shiftMonth(g.month, -1))} className="btn btn-outline btn-sm" aria-label="Previous month">
@@ -239,9 +245,14 @@ async function MonthTab({ sp, today, canExport }: { sp: Sp; today: string; canEx
             </Link>
           )}
           {canExport && (
-            <a href={`/api/v1/attendance/month.csv?month=${g.month}`} className="btn btn-primary btn-sm" download>
-              Download CSV for payroll
-            </a>
+            <>
+              <a href={`/api/v1/attendance/register.csv?month=${g.month}`} className="btn btn-outline btn-sm" download>
+                Daily register CSV
+              </a>
+              <a href={`/api/v1/attendance/month.csv?month=${g.month}`} className="btn btn-primary btn-sm" download>
+                Payroll CSV
+              </a>
+            </>
           )}
         </span>
       </div>
@@ -271,6 +282,8 @@ async function MonthTab({ sp, today, canExport }: { sp: Sp; today: string; canEx
                 ))}
                 <th scope="col">Present</th>
                 <th scope="col">Late</th>
+                <th scope="col">Half days</th>
+                <th scope="col">Left early</th>
                 <th scope="col">Absent</th>
                 <th scope="col">Leave</th>
                 <th scope="col">Hours</th>
@@ -283,13 +296,19 @@ async function MonthTab({ sp, today, canExport }: { sp: Sp; today: string; canEx
                     <Link href={`/hr/employees/${row.employeeId}?tab=attendance&month=${g.month}`}>{row.name}</Link>
                     {row.corrections > 0 && <span className="sr-only">, {row.corrections} corrections</span>}
                   </th>
-                  {row.codes.map((code, i) => (
-                    <td key={g.days[i]} className={row.late[i] ? 'is-late' : code ? `c-${code}` : undefined}>
-                      {code || '·'}
-                    </td>
-                  ))}
+                  {row.codes.map((code, i) => {
+                    const cls = [row.late[i] ? 'is-late' : code === '½' ? 'c-half' : code ? `c-${code}` : '', row.leftEarly[i] ? 'is-early' : ''].filter(Boolean).join(' ');
+                    const note = [row.times[i], row.late[i] ? 'late' : null, row.leftEarly[i] ? 'left early' : null].filter(Boolean).join(', ');
+                    return (
+                      <td key={g.days[i]} className={cls || undefined} title={note ? `${formatDate(g.days[i]!)}: ${note}` : undefined}>
+                        {code || '·'}
+                      </td>
+                    );
+                  })}
                   <td>{row.totals.present}</td>
                   <td>{row.totals.late}</td>
+                  <td>{row.totals.halfDays}</td>
+                  <td>{row.totals.leftEarly}</td>
                   <td>{row.totals.absent}</td>
                   <td>{row.totals.leavePaid + row.totals.leaveUnpaid}</td>
                   <td>{(row.totals.minutes / 60).toFixed(1)}</td>

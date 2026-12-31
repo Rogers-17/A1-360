@@ -288,6 +288,7 @@
   .cal a[aria-current="date"] { box-shadow: inset 0 0 0 2px var(--color-navy-900); }
   .cal .d-present { background: var(--color-success-bg); border-color: var(--color-success-bd); }
   .cal .d-late { background: var(--color-warning-bg); border-color: var(--color-warning-bd); }
+  .cal .d-half { background: linear-gradient(135deg, var(--color-success-bg) 50%, var(--color-warning-bg) 50%); border-color: var(--color-warning-bd); }
   .cal .d-absent { background: var(--color-danger-bg); border-color: var(--color-danger-bd); }
   .cal .d-leave { background: var(--color-info-bg); border-color: var(--color-info-bd); }
   .cal .d-off { background: var(--color-subtle); color: var(--color-ink-3); }
@@ -300,6 +301,8 @@
   .mgrid td.c-L, .mgrid td.c-E { color: var(--color-info); }
   .mgrid td.c-H, .mgrid td.c-R { color: var(--color-placeholder); }
   .mgrid td.is-late { color: var(--color-warning); font-weight: 600; }
+  .mgrid td.c-half { color: var(--color-warning); font-weight: 600; }
+  .mgrid td.is-early { text-decoration: underline dotted; text-underline-offset: 3px; }
   .checkin { max-width: 480px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
   .checkin .big { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 20px; text-align: center; }
   .checkin .time { font-size: 40px; line-height: 48px; font-weight: 600; font-variant-numeric: tabular-nums; }

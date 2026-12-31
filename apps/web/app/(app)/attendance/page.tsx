@@ -6,7 +6,7 @@ import { StatusChip } from '@/components/attendance/StatusChip';
 import { LoadError } from '@/components/settings/LoadError';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
-import { clock, ruleLine } from '@/lib/attendance-labels';
+import { clock, rulesSummary } from '@/lib/attendance-labels';
 import { firstParam, queryString, todayInMonrovia } from '@/lib/format';
 import { apiGet, getMe } from '@/lib/server-api';
 
@@ -38,7 +38,7 @@ export default async function MyAttendancePage({ searchParams }: PageProps<'/att
     <div className="page max-w-[960px]!">
       <div>
         <h1 className="t-h1">My attendance</h1>
-        <p className="mt-1 text-sm text-ink-3">{ruleLine(a.rules)}</p>
+        <p className="mt-1 text-sm text-ink-3">{rulesSummary(a.rules)}</p>
       </div>
       <section className="card flex flex-wrap items-center gap-4 p-5" aria-label="Today">
         <span className="flex min-w-0 flex-1 flex-col gap-1">

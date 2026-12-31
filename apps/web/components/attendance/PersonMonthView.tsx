@@ -30,6 +30,8 @@ export function PersonMonthView({ data, selected, basePath, params, currentMonth
         items={[
           { label: 'Days present', value: t.present },
           { label: 'Late arrivals', value: t.late },
+          { label: 'Half days', value: t.halfDays },
+          { label: 'Left early', value: t.leftEarly },
           { label: 'Days absent', value: t.absent },
           { label: 'On leave', value: t.leavePaid + t.leaveUnpaid },
           { label: 'Hours worked', value: (t.minutes / 60).toFixed(1) },
@@ -45,6 +47,8 @@ export function PersonMonthView({ data, selected, basePath, params, currentMonth
             </h2>
             <span className="flex flex-wrap gap-1.5">
               <StatusChip status={day.status} />
+              {day.late && day.status !== 'late' && <span className="chip warn">Late</span>}
+              {day.leftEarly && <span className="chip warn">Left early</span>}
               {day.noCheckOut && <span className="chip bad">No check-out</span>}
               {day.workedOnLeave && <span className="chip warn">Worked while on leave</span>}
               {day.holidayName && <span className="chip">{day.holidayName}</span>}

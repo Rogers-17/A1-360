@@ -15,6 +15,7 @@ import { apiGet, getMe } from '@/lib/server-api';
 export const metadata = { title: 'Check-in codes — HR' };
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const hhmm = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 
 /** HR → Check-in codes (canvas QrCodes): door screens, printed codes, the rules in force and today's scans. */
 export default async function CheckInCodesPage() {
@@ -60,6 +61,17 @@ export default async function CheckInCodesPage() {
         <dl className="dl p-5">
           <dt>Lateness</dt>
           <dd>{ruleLine(rules)}</dd>
+          <dt>Left early</dt>
+          <dd>
+            {rules.workdayEndMinutes === null ? 'Not judged.' : `Checking out before ${hhmm(rules.workdayEndMinutes)} on a working day.`}
+            {rules.dayRulesDraft && ' (draft)'}
+          </dd>
+          <dt>Half day</dt>
+          <dd>
+            {rules.halfDayMinutes === null
+              ? 'Only when HR or a supervisor marks it.'
+              : `Under ${rules.halfDayMinutes / 60} hours worked, once checked out; HR or a supervisor can also mark it. Counts as 0.5 days present in the payroll CSV (pay rule awaiting the CEO’s written approval).`}
+          </dd>
           <dt>Rest days</dt>
           <dd>
             {rules.restDays === null ? 'Not set: every day counts as a working day.' : rules.restDays.length === 0 ? 'None' : rules.restDays.map((d) => WEEKDAYS[d]).join(', ')}
