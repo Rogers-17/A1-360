@@ -43,6 +43,7 @@ jobs:
       API_INTERNAL_URL: http://127.0.0.1:4360
       BETTER_AUTH_SECRET: ci-only-not-a-secret-0123456789abcdef
       CRON_SECRET: ci-only-not-a-secret-0123
+      ATTENDANCE_QR_SECRET: ci-only-not-a-secret-0123456789abcdef
       NEXT_TELEMETRY_DISABLED: 1
 
     steps:

@@ -11,6 +11,7 @@ const env = parseEnv({
   DATABASE_URL: 'mysql://u:p@127.0.0.1:3306/a1360_test',
   BETTER_AUTH_SECRET: 'x'.repeat(32),
   CRON_SECRET: 'cron-secret-for-tests-only-123',
+  ATTENDANCE_QR_SECRET: 'qr-secret-for-tests-only-0123456789abcdef',
   APP_URL: 'http://localhost:3360',
 });
 

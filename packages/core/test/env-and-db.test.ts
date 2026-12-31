@@ -6,6 +6,7 @@ const good = {
   DATABASE_URL: 'mysql://user:p%40ss@127.0.0.1:3306/a1360_dev',
   BETTER_AUTH_SECRET: 'x'.repeat(32),
   CRON_SECRET: 'y'.repeat(24),
+  ATTENDANCE_QR_SECRET: 'q'.repeat(32),
 };
 
 describe('env', () => {

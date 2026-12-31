@@ -16,6 +16,9 @@ const schema = z.object({
   TRUST_PROXY: z.string().default('loopback, linklocal, uniquelocal'),
   BETTER_AUTH_SECRET: z.string().min(32, 'must be at least 32 characters'),
   CRON_SECRET: z.string().min(24, 'must be at least 24 characters'),
+  // Signs the door-screen check-in codes (P3). Changing it makes every code
+  // on screen stop working until the screens fetch a new one (seconds).
+  ATTENDANCE_QR_SECRET: z.string().min(32, 'must be at least 32 characters'),
   // Optional: without SMTP_HOST, mail is written to the console.
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
