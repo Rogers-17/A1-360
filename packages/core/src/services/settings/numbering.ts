@@ -1,4 +1,4 @@
-import type { PrismaClient } from '../../generated/prisma/client';
+import type { Prisma, PrismaClient } from '../../generated/prisma/client';
 import { audit, diffFields } from '../../audit';
 import {
   checkSequenceChange,
@@ -9,7 +9,7 @@ import {
   type SequenceKey,
 } from '../../settings/rules';
 import type { NumberingUpdate } from '../../settings/schemas';
-import { invalid, notFound, type Actor } from '../errors';
+import { conflict, invalid, notFound, type Actor } from '../errors';
 
 export type SequenceView = {
   key: string;
@@ -127,18 +127,33 @@ export async function updateSequence(
  * Call it inside the transaction that creates the record when possible.
  */
 export async function nextNumber(db: PrismaClient, key: SequenceKey, now: Date = new Date()): Promise<string> {
+  return db.$transaction((tx) => drawNumber(tx, key, now));
+}
+
+/** nextNumber inside the caller's transaction. The sequence row stays locked until it commits. */
+export async function drawNumber(tx: Prisma.TransactionClient, key: SequenceKey, now: Date = new Date()): Promise<string> {
   const year = monroviaYear(now);
-  return db.$transaction(async (tx) => {
-    const seq = await tx.numberSequence.findUnique({ where: { key } });
-    if (!seq) throw new Error(`Number sequence "${key}" is missing: run npm run db:seed`);
-    if (seq.resetsYearly && seq.periodYear !== year) {
-      // Only the first caller in a new year resets; the others then match nothing.
-      await tx.numberSequence.updateMany({
-        where: { key, periodYear: seq.periodYear },
-        data: { lastNumber: 0, periodYear: year },
-      });
-    }
-    const updated = await tx.numberSequence.update({ where: { key }, data: { lastNumber: { increment: 1 } } });
-    return formatNumber(updated, updated.lastNumber, year);
-  });
+  const seq = await tx.numberSequence.findUnique({ where: { key } });
+  if (!seq) throw conflict(`The numbering for this record type is not set up yet. Ask the administrator to run the setup (npm run db:seed).`);
+  if (seq.resetsYearly && seq.periodYear !== year) {
+    // Only the first caller in a new year resets; the others then match nothing.
+    await tx.numberSequence.updateMany({
+      where: { key, periodYear: seq.periodYear },
+      data: { lastNumber: 0, periodYear: year },
+    });
+  }
+  const updated = await tx.numberSequence.update({ where: { key }, data: { lastNumber: { increment: 1 } } });
+  return formatNumber(updated, updated.lastNumber, year);
+}
+
+/**
+ * The next free staff ID (SmartSchool's method): the staff sequence's next
+ * number, skipping any ID already on the register (typed by hand earlier).
+ */
+export async function drawStaffId(tx: Prisma.TransactionClient, now: Date = new Date()): Promise<string> {
+  for (let tries = 0; tries < 1000; tries++) {
+    const id = await drawNumber(tx, 'staff', now);
+    if (!(await tx.employee.findUnique({ where: { staffId: id }, select: { id: true } }))) return id;
+  }
+  throw conflict('No free staff ID was found. Check the Staff ID numbering in Settings → Numbering.');
 }

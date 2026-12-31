@@ -10,6 +10,8 @@ import { describe, expect, it } from 'vitest';
 import {
   absenceEmailMinutes,
   checkPolicyValue,
+  halfDayMinutes,
+  workdayEndMinutes,
   latenessPolicy,
   policySwitch,
   POLICY_DRAFTS,
@@ -134,5 +136,28 @@ describe('P3 switches', () => {
   it('seeds all three switched off, as drafts', () => {
     const drafts = Object.fromEntries(POLICY_DRAFTS.map((d) => [d.key, d.value]));
     expect(drafts).toMatchObject({ hr_salary_fields_enabled: 'off', attendance_one_phone: 'off', attendance_absence_email_at: 'off' });
+  });
+});
+
+describe('day rules (P3c)', () => {
+  it('takes "off" or a time for the workday end', () => {
+    expect(checkPolicyValue('attendance_workday_end', '5:30')).toEqual({ ok: true, value: '05:30' });
+    expect(workdayEndMinutes('17:00')).toBe(1020);
+    expect(workdayEndMinutes('off')).toBeNull();
+    expect(workdayEndMinutes('late')).toBeNull();
+  });
+
+  it('takes "off" or 0.5 to 12 hours for a half day', () => {
+    expect(checkPolicyValue('attendance_half_day_hours', '4')).toEqual({ ok: true, value: '4' });
+    expect(checkPolicyValue('attendance_half_day_hours', '4.5')).toEqual({ ok: true, value: '4.5' });
+    expect(ok('attendance_half_day_hours', '13')).toBe(false);
+    expect(ok('attendance_half_day_hours', '4:00')).toBe(false);
+    expect(halfDayMinutes('4.5')).toBe(270);
+    expect(halfDayMinutes('off')).toBeNull();
+  });
+
+  it('seeds both as drafts: 17:00 and 4 hours', () => {
+    const drafts = Object.fromEntries(POLICY_DRAFTS.map((d) => [d.key, d.value]));
+    expect(drafts).toMatchObject({ attendance_workday_end: '17:00', attendance_half_day_hours: '4' });
   });
 });

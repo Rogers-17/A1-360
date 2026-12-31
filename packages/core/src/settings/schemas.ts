@@ -123,7 +123,7 @@ export const numberingUpdate = z.object({
     .string('Enter a prefix.')
     .trim()
     .toUpperCase()
-    .regex(/^[A-Z]{2,6}$/, 'Use 2 to 6 capital letters, no numbers or spaces.'),
+    .regex(/^[A-Z][A-Z0-9]{1,5}$/, 'Use 2 to 6 capital letters or digits, starting with a letter, no spaces.'),
   includeYear: z.boolean(),
   digits: z.union([z.literal(3), z.literal(4), z.literal(5)], 'Choose 3, 4 or 5 digits.'),
   nextNumber: z.coerce.number('Type the next number.').int('Type a whole number.').min(1, 'At least 1.').max(99_999_999),

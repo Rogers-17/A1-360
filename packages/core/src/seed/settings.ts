@@ -135,9 +135,18 @@ export async function seedSettings(db: PrismaClient): Promise<SettingsSeedReport
       console.warn(`[seed] numbering for ${seq.label} not created: prefix ${seq.prefix} is used by ${prefixTaken.label}`);
       continue;
     }
-    await db.numberSequence.create({ data: { key: seq.key, label: seq.label, prefix: seq.prefix, digits: 4 } });
+    // Staff IDs continue after the highest one already typed in this format, so live data carries on cleanly.
+    const lastNumber = seq.key === 'staff' ? await highestStaffNumber(db, seq.prefix) : 0;
+    await db.numberSequence.create({ data: { key: seq.key, label: seq.label, prefix: seq.prefix, digits: seq.digits ?? 4, lastNumber } });
     report.sequences++;
   }
 
   return report;
+}
+
+/** The highest number among staff IDs like A1-007 (0 when there are none). */
+async function highestStaffNumber(db: PrismaClient, prefix: string): Promise<number> {
+  const pattern = new RegExp(`^${prefix}-(\\d{1,8})$`);
+  const rows = await db.employee.findMany({ where: { staffId: { startsWith: `${prefix}-` } }, select: { staffId: true } });
+  return rows.reduce((max, r) => Math.max(max, Number(pattern.exec(r.staffId)?.[1] ?? 0)), 0);
 }

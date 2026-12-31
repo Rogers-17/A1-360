@@ -110,10 +110,12 @@ describe('input checks', () => {
     expect(companyInput.safeParse({ legalName: 'A-1', email: 'not-an-email' }).success).toBe(false);
   });
 
-  it('numbering prefixes are 2 to 6 capital letters', () => {
+  it('numbering prefixes are 2 to 6 capital letters or digits, starting with a letter', () => {
     const base = { includeYear: false, digits: 4, nextNumber: 1, resetsYearly: false };
     expect(numberingUpdate.parse({ ...base, prefix: 'tck' }).prefix).toBe('TCK');
-    expect(numberingUpdate.safeParse({ ...base, prefix: 'T1' }).success).toBe(false);
+    expect(numberingUpdate.parse({ ...base, prefix: 'a1' }).prefix).toBe('A1');
+    expect(numberingUpdate.safeParse({ ...base, prefix: '1A' }).success).toBe(false);
+    expect(numberingUpdate.safeParse({ ...base, prefix: 'A-1' }).success).toBe(false);
     expect(numberingUpdate.safeParse({ ...base, prefix: 'TOOLONGX' }).success).toBe(false);
   });
 });

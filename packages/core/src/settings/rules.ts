@@ -22,11 +22,12 @@ export const SEQUENCE_KEYS = [
   'requisition',
   'expense',
   'leave',
+  'staff',
 ] as const;
 export type SequenceKey = (typeof SEQUENCE_KEYS)[number];
 
-/** Day-one formats: Palm Nova's prefixes where it had them, the canvas's for the rest. */
-export const SEQUENCE_DEFAULTS: ReadonlyArray<{ key: SequenceKey; label: string; prefix: string }> = [
+/** Day-one formats: Palm Nova's prefixes where it had them, the canvas's for the rest. Four digits unless said. */
+export const SEQUENCE_DEFAULTS: ReadonlyArray<{ key: SequenceKey; label: string; prefix: string; digits?: 3 | 4 | 5 }> = [
   { key: 'ticket', label: 'Ticket', prefix: 'TKT' },
   { key: 'project', label: 'Project', prefix: 'PRJ' },
   { key: 'field_job', label: 'Field job', prefix: 'FJ' },
@@ -35,6 +36,8 @@ export const SEQUENCE_DEFAULTS: ReadonlyArray<{ key: SequenceKey; label: string;
   { key: 'requisition', label: 'Requisition', prefix: 'REQ' },
   { key: 'expense', label: 'Expense', prefix: 'EXP' },
   { key: 'leave', label: 'Leave request', prefix: 'LV' },
+  // Staff IDs are given on onboarding (SmartSchool's method; approved by Rogers, 31 Dec 2026).
+  { key: 'staff', label: 'Staff ID', prefix: 'A1', digits: 3 },
 ];
 
 export function isSequenceKey(value: string): value is SequenceKey {

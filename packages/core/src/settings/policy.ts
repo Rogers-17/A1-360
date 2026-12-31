@@ -28,6 +28,9 @@ export const POLICY_KEYS = [
   'hr_salary_fields_enabled',
   'attendance_one_phone',
   'attendance_absence_email_at',
+  // P3c
+  'attendance_workday_end',
+  'attendance_half_day_hours',
 ] as const;
 
 export type PolicyKey = (typeof POLICY_KEYS)[number];
@@ -221,6 +224,23 @@ export const POLICIES: Record<PolicyKey, PolicyDefinition> = {
     onPolicyScreen: true,
     normalise: (v) => (v.toLowerCase() === 'off' ? 'off' : normaliseTimeOfDay(v, 'Write off, or a time of day like 10:00.')),
   },
+  attendance_workday_end: {
+    key: 'attendance_workday_end',
+    group: 'attendance',
+    label: 'Workday ends at',
+    description: 'Checking out before this time on a working day shows as "Left early". "off" turns the flag off.',
+    onPolicyScreen: true,
+    normalise: (v) => (v.toLowerCase() === 'off' ? 'off' : normaliseTimeOfDay(v, 'Write off, or a time of day like 17:00.')),
+  },
+  attendance_half_day_hours: {
+    key: 'attendance_half_day_hours',
+    group: 'attendance',
+    label: 'Half day when fewer hours than',
+    description:
+      'A working day with fewer hours than this, once the person has checked out, counts as a half day. A half day counts as 0.5 days present in the payroll export (a pay rule: needs the CEO’s written approval). "off" turns the automatic rule off; HR and supervisors can still mark a half day.',
+    onPolicyScreen: true,
+    normalise: (v) => (v.toLowerCase() === 'off' ? 'off' : String(asNumber(v, 0.5, 12, 'Write off, or a number of hours between 0.5 and 12, like 4.'))),
+  },
 };
 
 export function isPolicyKey(value: string): value is PolicyKey {
@@ -293,6 +313,21 @@ export function absenceEmailMinutes(raw: string | null | undefined): number | nu
   return h * 60 + m;
 }
 
+/** "Left early" before this many minutes after midnight, or null when off or unreadable. */
+export function workdayEndMinutes(raw: string | null | undefined): number | null {
+  const read = readPolicy('attendance_workday_end', raw);
+  if (!read.ok || read.value === 'off') return null;
+  const [h, m] = read.value.split(':').map(Number) as [number, number];
+  return h * 60 + m;
+}
+
+/** A day under this many minutes worked is a half day; null when off or unreadable. */
+export function halfDayMinutes(raw: string | null | undefined): number | null {
+  const read = readPolicy('attendance_half_day_hours', raw);
+  if (!read.ok || read.value === 'off') return null;
+  return Math.round(Number(read.value) * 60);
+}
+
 /** The threshold as a decimal string (money is never a float), or null. */
 export function requisitionThreshold(raw: string | null | undefined): string | null {
   const read = readPolicy('requisition_approval_threshold', raw);
@@ -310,4 +345,7 @@ export const POLICY_DRAFTS: ReadonlyArray<{ key: PolicyKey; value: string }> = [
   { key: 'hr_salary_fields_enabled', value: 'off' },
   { key: 'attendance_one_phone', value: 'off' },
   { key: 'attendance_absence_email_at', value: 'off' },
+  // P3c (Rogers, 31 Dec 2026): drafts until the CEO decides; the half-day payroll count is a pay rule.
+  { key: 'attendance_workday_end', value: '17:00' },
+  { key: 'attendance_half_day_hours', value: '4' },
 ];
