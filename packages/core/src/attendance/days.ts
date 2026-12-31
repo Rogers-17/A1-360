@@ -16,9 +16,10 @@ export const DAY_MARKS: ReadonlyArray<DayMark> = ['half_day', 'leave_paid', 'lea
 /** An accepted scan. */
 export type ScanFact = { id: number; kind: ScanKindValue; at: Date };
 /** An approved correction. */
-export type CorrectionFact = { id: number; type: CorrectionTypeValue; day: string; scanId: number | null; newTime: Date | null; decidedAt: Date };
+export type CorrectionFact = { id: number; type: CorrectionTypeValue; day: string; scanId: number | null; newTime: Date | null; decidedAt: Date; replacesId?: number | null };
 
-export type EffectiveEvent = { kind: ScanKindValue; at: Date; scanId: number | null; corrected: boolean };
+/** A check-in or check-out as it counts. Added ones carry the correction's id instead of a scan's. */
+export type EffectiveEvent = { kind: ScanKindValue; at: Date; scanId: number | null; corrected: boolean; correctionId?: number };
 
 export type DayStatus =
   | 'present'
@@ -69,16 +70,17 @@ export type DayContext = {
   employedUntil: string | null;
 };
 
-/** Scans as corrected: voided ones dropped, changed times applied, added ones in. */
+/** Scans as corrected: voided ones dropped, changed times applied, added ones in (unless a later one replaced them). */
 export function effectiveEvents(scans: ReadonlyArray<ScanFact>, corrections: ReadonlyArray<CorrectionFact>): EffectiveEvent[] {
-  const ordered = [...corrections].sort((a, b) => a.decidedAt.getTime() - b.decidedAt.getTime() || a.id - b.id);
+  const replaced = new Set(corrections.map((c) => c.replacesId).filter((id): id is number => typeof id === 'number'));
+  const ordered = [...corrections].filter((c) => !replaced.has(c.id)).sort((a, b) => a.decidedAt.getTime() - b.decidedAt.getTime() || a.id - b.id);
   const voided = new Set<number>();
   const moved = new Map<number, Date>();
   const added: EffectiveEvent[] = [];
   for (const c of ordered) {
     if (c.type === 'void_scan' && c.scanId !== null) voided.add(c.scanId);
     else if (c.type === 'change_time' && c.scanId !== null && c.newTime) moved.set(c.scanId, c.newTime);
-    else if ((c.type === 'add_in' || c.type === 'add_out') && c.newTime) added.push({ kind: c.type === 'add_in' ? 'in' : 'out', at: c.newTime, scanId: null, corrected: true });
+    else if ((c.type === 'add_in' || c.type === 'add_out') && c.newTime) added.push({ kind: c.type === 'add_in' ? 'in' : 'out', at: c.newTime, scanId: null, corrected: true, correctionId: c.id });
   }
   const events: EffectiveEvent[] = scans
     .filter((s) => !voided.has(s.id))

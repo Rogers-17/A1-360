@@ -1,11 +1,12 @@
 import type { Prisma, PrismaClient } from '../../generated/prisma/client';
 import type { PermissionMap } from '../../auth/permissions';
-import { dayOf, atTime, nextDay, startOfDay, timeOfDay } from '../../attendance/time';
+import { dayOf, atTime, startOfDay, timeOfDay } from '../../attendance/time';
 import { CORRECTION_REASONS, CORRECTION_TYPE_LABELS } from '../../attendance/labels';
 import type { CorrectionInput, DayCorrectionInput } from '../../attendance/schemas';
 import { audit } from '../../audit';
 import { conflict, invalid, notFound, RuleError, type Actor } from '../errors';
-import { attendanceScope } from './common';
+import { effectiveEvents } from '../../attendance/days';
+import { attendanceScope, loadFacts } from './common';
 
 /**
  * Corrections (decision B9): they sit beside the scans and never change
@@ -94,7 +95,10 @@ async function correctable(db: PrismaClient, actor: CorrectionActor, employeeId:
  * Checks a correction against the record as it stands. Run when it is asked
  * for and again when it is approved, because the record may have changed.
  */
-async function checkCorrection(db: PrismaClient, e: Employee, input: CorrectionInput, now: Date): Promise<{ newTime: Date | null; scanId: number | null }> {
+/** A correction as the services build it: an added time may replace one added earlier. */
+type CorrectionDraft = CorrectionInput & { replacesId?: number | null };
+
+async function checkCorrection(db: PrismaClient, e: Employee, input: CorrectionDraft, now: Date): Promise<{ newTime: Date | null; scanId: number | null }> {
   const today = dayOf(now);
   if (input.day > today) throw invalid({ day: 'That day hasn’t happened yet.' });
   if (input.day < e.employedFrom) throw invalid({ day: `${e.name} started on ${e.employedFrom}.` });
@@ -110,6 +114,14 @@ async function checkCorrection(db: PrismaClient, e: Employee, input: CorrectionI
     if (voided) throw conflict('That scan has already been removed, so it can’t be changed.');
     scanId = scan.id;
   }
+  if (input.replacesId) {
+    const old = await db.attendanceCorrection.findUnique({
+      where: { id: input.replacesId },
+      select: { employeeId: true, day: true, type: true, status: true, replacedBy: { where: { status: 'approved' }, select: { id: true } } },
+    });
+    if (!old || old.employeeId !== e.id || dayOf(old.day) !== input.day || old.type !== input.type || old.status !== 'approved') throw conflict('The time you are changing has changed since the page loaded. Reload and try again.');
+    if (old.replacedBy.length) throw conflict('That time has already been changed. Reload and try again.');
+  }
   return { newTime, scanId };
 }
 
@@ -118,11 +130,11 @@ async function createMany(
   db: PrismaClient,
   actor: Actor,
   e: Employee,
-  inputs: CorrectionInput[],
+  inputs: CorrectionDraft[],
   now: Date,
   status: 'requested' | 'approved',
 ): Promise<CorrectionView[]> {
-  const checked: { input: CorrectionInput; newTime: Date | null; scanId: number | null }[] = [];
+  const checked: { input: CorrectionDraft; newTime: Date | null; scanId: number | null }[] = [];
   for (const input of inputs) checked.push({ input, ...(await checkCorrection(db, e, input, now)) });
   const rows = await db.$transaction(async (tx) => {
     const out = [];
@@ -134,6 +146,7 @@ async function createMany(
             day: startOfDay(input.day),
             type: input.type,
             scanId,
+            replacesId: input.replacesId ?? null,
             newTime,
             reasonCode: input.reasonCode,
             note: input.note,
@@ -178,34 +191,46 @@ async function ownEmployee(db: PrismaClient, actor: Actor): Promise<Employee> {
 const DAY_MARK_REASONS: Partial<Record<CorrectionInput['reasonCode'], CorrectionInput['type']>> = { off_site: 'off_site', half_day_agreed: 'half_day' };
 
 /**
- * My attendance → "Ask for a correction" (canvas dialog): the correct
- * clock-in moves that day's first check-in, or adds one when there is none;
- * the correct clock-out does the same with the last check-out. With no time,
- * "Working off-site" and "Half day agreed" mark the day. All or nothing.
+ * A day's correct clock-in and/or clock-out as corrections: the clock-in
+ * moves the day's first check-in as it counts now (a scan gets its time
+ * changed; a time added earlier is replaced), or adds one when there is none;
+ * the clock-out does the same with the last check-out. With no time,
+ * "Working off-site" and "Half day agreed" mark the day.
  */
-export async function requestDayCorrection(db: PrismaClient, actor: Actor, input: DayCorrectionInput, now: Date): Promise<CorrectionView[]> {
-  const e = await ownEmployee(db, actor);
-  const scans = await db.attendanceScan.findMany({
-    where: { employeeId: e.id, result: 'accepted', at: { gte: startOfDay(input.day), lt: startOfDay(nextDay(input.day)) }, corrections: { none: { type: 'void_scan', status: 'approved' } } },
-    orderBy: { at: 'asc' },
-    select: { id: true, kind: true },
-  });
+async function dayDrafts(db: PrismaClient, e: Employee, input: DayCorrectionInput): Promise<CorrectionDraft[]> {
+  const facts = (await loadFacts(db, [e.id], input.day, input.day)).get(e.id)!;
+  const events = effectiveEvents(facts.scans, facts.corrections);
   const base = { day: input.day, reasonCode: input.reasonCode, note: input.note };
-  const inputs: CorrectionInput[] = [];
-  if (input.in) {
-    const first = scans.find((s) => s.kind === 'in');
-    inputs.push(first ? { ...base, type: 'change_time', scanId: first.id, time: input.in } : { ...base, type: 'add_in', scanId: null, time: input.in });
-  }
-  if (input.out) {
-    const last = [...scans].reverse().find((s) => s.kind === 'out');
-    inputs.push(last ? { ...base, type: 'change_time', scanId: last.id, time: input.out } : { ...base, type: 'add_out', scanId: null, time: input.out });
-  }
-  if (inputs.length === 0) {
+  const draft = (kind: 'in' | 'out', time: string, event: (typeof events)[number] | undefined): CorrectionDraft => {
+    if (event?.scanId) return { ...base, type: 'change_time', scanId: event.scanId, time };
+    return { ...base, type: kind === 'in' ? 'add_in' : 'add_out', scanId: null, time, replacesId: event?.correctionId ?? null };
+  };
+  const drafts: CorrectionDraft[] = [];
+  if (input.in) drafts.push(draft('in', input.in, events.find((ev) => ev.kind === 'in')));
+  if (input.out) drafts.push(draft('out', input.out, [...events].reverse().find((ev) => ev.kind === 'out')));
+  if (drafts.length === 0) {
     const mark = DAY_MARK_REASONS[input.reasonCode];
     if (!mark) throw invalid({ in: 'Give the correct clock-in or clock-out time.' });
-    inputs.push({ ...base, type: mark, scanId: null, time: '' });
+    drafts.push({ ...base, type: mark, scanId: null, time: '' });
   }
-  return createMany(db, actor, e, inputs, now, 'requested');
+  return drafts;
+}
+
+/** My attendance → "Ask for a correction" (canvas dialog). All or nothing; HR decides. */
+export async function requestDayCorrection(db: PrismaClient, actor: Actor, input: DayCorrectionInput, now: Date): Promise<CorrectionView[]> {
+  const e = await ownEmployee(db, actor);
+  return createMany(db, actor, e, await dayDrafts(db, e, input), now, 'requested');
+}
+
+/**
+ * HR → Attendance → a person's day: sign them in or out by hand, or change
+ * the times (Rogers, 31 Dec 2026, SmartSchool's day view). Recorded at once
+ * as corrections by the person who holds correct_attendance, never for
+ * themselves; the scans stay as they were.
+ */
+export async function recordDay(db: PrismaClient, actor: CorrectionActor, employeeId: number, input: DayCorrectionInput, now: Date): Promise<CorrectionView[]> {
+  const e = await correctable(db, actor, employeeId);
+  return createMany(db, actor, e, await dayDrafts(db, e, input), now, 'approved');
 }
 
 /** My attendance → "Ask for a correction". */
@@ -220,7 +245,7 @@ export async function makeCorrection(db: PrismaClient, actor: CorrectionActor, e
 }
 
 async function pendingFor(db: PrismaClient, actor: CorrectionActor, id: number) {
-  const c = await db.attendanceCorrection.findUnique({ where: { id }, select: { ...correctionSelect, scanId: true } });
+  const c = await db.attendanceCorrection.findUnique({ where: { id }, select: { ...correctionSelect, scanId: true, replacesId: true } });
   if (!c) throw notFound('No such correction.');
   const e = await correctable(db, actor, c.employee.id);
   if (c.status !== 'requested') throw conflict(`This correction was already ${c.status}.`);
@@ -239,6 +264,7 @@ export async function approveCorrection(db: PrismaClient, actor: CorrectionActor
       time: c.newTime ? timeOfDay(c.newTime) : '',
       reasonCode: c.reasonCode as CorrectionInput['reasonCode'],
       note: c.note,
+      replacesId: c.replacesId,
     },
     now,
   );

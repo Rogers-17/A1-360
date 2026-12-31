@@ -62,6 +62,9 @@ export const dayCorrectionInput = z
   });
 export type DayCorrectionInput = z.infer<typeof dayCorrectionInput>;
 
+/** HR → Attendance: a person's day, signed in or out by hand (or its times changed). */
+export const directDayCorrectionInput = z.object({ employeeId: z.coerce.number().int().positive('Choose the person.') }).and(dayCorrectionInput);
+
 /** A direct correction by someone who holds correct_attendance names the person. */
 export const directCorrectionInput = z.object({ employeeId: z.coerce.number().int().positive('Choose the person.') }).and(correctionInput);
 

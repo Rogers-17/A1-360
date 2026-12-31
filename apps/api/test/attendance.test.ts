@@ -17,6 +17,7 @@ const ROUTES: { method: 'get' | 'post' | 'patch' | 'delete'; path: string; needs
   { method: 'get', path: '/api/v1/attendance/register.csv', needs: 'view_attendance_reports' },
   { method: 'get', path: '/api/v1/attendance/corrections', needs: 'correct_attendance' },
   { method: 'post', path: '/api/v1/attendance/corrections', needs: 'correct_attendance' },
+  { method: 'post', path: '/api/v1/attendance/corrections/day', needs: 'correct_attendance' },
   { method: 'post', path: '/api/v1/attendance/corrections/1/approve', needs: 'correct_attendance' },
   { method: 'post', path: '/api/v1/attendance/corrections/1/reject', needs: 'correct_attendance' },
   { method: 'get', path: '/api/v1/attendance/holidays', needs: 'view_attendance_records or manage_leave_types' },

@@ -210,6 +210,9 @@ const GROUP: Record<'in' | 'late' | 'absent' | 'leave' | 'out', DayStatus[]> = {
   out: ['holiday', 'rest'],
 };
 
+/** What the roll-call says for a check-in that HR added by hand (Rogers, 31 Dec 2026). */
+export const RECORDED_BY_HR = 'Recorded by HR';
+
 /** Who is in on a day (canvas Attendance → today's roll-call). Corrected figures, never raw scans. */
 export async function rollCall(
   db: PrismaClient,
@@ -231,15 +234,23 @@ export async function rollCall(
     date,
     date,
   );
-  const firstMethods = new Map<number, string>();
+  // How each check-in scan was made, for the "Where" column.
+  const scanMethods = new Map<number, string>();
   if (people.length > 0) {
-    const firsts = await db.attendanceScan.findMany({
+    const ins = await db.attendanceScan.findMany({
       where: { employeeId: { in: people.map((p) => p.id) }, result: 'accepted', kind: 'in', at: { gte: startOfDay(date), lt: startOfDay(nextDay(date)) } },
-      orderBy: { at: 'asc' },
-      select: { employeeId: true, method: true },
+      select: { id: true, method: true },
     });
-    for (const s of firsts) if (s.method && !firstMethods.has(s.employeeId)) firstMethods.set(s.employeeId, METHOD_LABELS[s.method]);
+    for (const s of ins) if (s.method) scanMethods.set(s.id, METHOD_LABELS[s.method]);
   }
+  /** The first check-in as it counts: a scan's method, "time corrected" when HR moved it, or "Recorded by HR" when HR added it. */
+  const methodOf = (f: { scans: Parameters<typeof effectiveEvents>[0]; corrections: Parameters<typeof effectiveEvents>[1] }) => {
+    const first = effectiveEvents(f.scans, f.corrections).find((e) => e.kind === 'in');
+    if (!first) return null;
+    if (first.scanId === null) return RECORDED_BY_HR;
+    const label = scanMethods.get(first.scanId) ?? null;
+    return label && first.corrected ? `${label} · time corrected` : label;
+  };
   const all: RollCallRow[] = people.map((p) => {
     const f = facts.get(p.id)!;
     const [d] = summariseDays([date], f.scans, f.corrections, contextFor(p, policy, holidays, today));
@@ -256,7 +267,7 @@ export async function rollCall(
       stillIn: d!.stillIn,
       late: d!.late,
       leftEarly: d!.leftEarly,
-      method: firstMethods.get(p.id) ?? null,
+      method: methodOf(f),
     };
   });
   const counted = all.filter((r) => r.status !== 'not_employed');

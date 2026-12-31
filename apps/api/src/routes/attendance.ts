@@ -10,6 +10,7 @@ import {
   correctionListQuery,
   dayCorrectionInput,
   directCorrectionInput,
+  directDayCorrectionInput,
   hashSecret,
   holidayInput,
   holidayListQuery,
@@ -45,6 +46,7 @@ import {
   myAttendance,
   pairScreen,
   photoFile,
+  recordDay,
   printSheet,
   registerCsv,
   rejectCorrection,
@@ -162,6 +164,11 @@ export function attendanceRoutes(deps: AppDeps): Router {
   router.post('/attendance/corrections', requirePermission('correct_attendance'), async (req, res) => {
     const input = parseBody(directCorrectionInput, req.body);
     res.status(201).json({ correction: await makeCorrection(deps.db, actorOf(req), input.employeeId, input, deps.now()) });
+  });
+  // HR → Attendance: sign someone in or out by hand for a day, or change the times.
+  router.post('/attendance/corrections/day', requirePermission('correct_attendance'), async (req, res) => {
+    const { employeeId, ...day } = parseBody(directDayCorrectionInput, req.body);
+    res.status(201).json({ corrections: await recordDay(deps.db, actorOf(req), employeeId, day, deps.now()) });
   });
   router.post('/attendance/corrections/:id/approve', requirePermission('correct_attendance'), async (req, res) => {
     res.json({ correction: await approveCorrection(deps.db, actorOf(req), idParam(req), deps.now()) });

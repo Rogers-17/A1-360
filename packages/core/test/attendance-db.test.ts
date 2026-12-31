@@ -19,6 +19,7 @@ import {
   checkIn,
   checkInEmail,
   codesOverview,
+  recordDay,
   recordEmailOutcome,
   testEmail,
   updateAttendanceEmail,
@@ -92,6 +93,8 @@ describe.skipIf(!url)('attendance in the database', () => {
 
   async function clean() {
     await db.attendanceEmail.deleteMany({});
+    // A replacing correction points at the one it replaces: unlink them first.
+    await db.attendanceCorrection.updateMany({ data: { replacesId: null } });
     await db.attendanceCorrection.deleteMany({});
     await db.attendanceScan.deleteMany({});
     await db.printedCode.deleteMany({});
@@ -454,5 +457,41 @@ describe.skipIf(!url)('attendance in the database', () => {
 
     const test = await testEmail(db, { userId: hr.id }, 'check_in', { subject: 'Hi {{name}}', body: 'Status {{status}}' }, 'https://360.example', at(MON, '09:00'));
     expect(test).toMatchObject({ subject: '[Test] Hi [HR officer]', text: 'Status On time', to: expect.stringMatching(/@attendance\.test$/) });
+  });
+  it('lets HR sign someone in and out by hand for a day, change the times, and never their own', async () => {
+    const hr = await person('[HR officer]', ['hr']);
+    const w = await person('[Technician 1]', ['technician']);
+    const screen = await pairedScreen();
+    const day = { reasonCode: 'forgot_in' as const, note: '' };
+    const row = async (now: Date, date = MON) => (await rollCall(db, await actor(hr.id), { date }, now)).rows.find((r) => r.employeeId === w.employeeId)!;
+
+    // Absent, then signed in by HR: the roll-call shows the time and "Recorded by HR".
+    expect((await row(at(MON, '09:00'))).status).toBe('not_in_yet');
+    await recordDay(db, await actor(hr.id), w.employeeId, { day: MON, in: '08:10', out: '', ...day }, at(MON, '09:00'));
+    expect(await row(at(MON, '09:00'))).toMatchObject({ status: 'present', firstIn: at(MON, '08:10').toISOString(), method: 'Recorded by HR', stillIn: true });
+
+    // Changing that time replaces HR's earlier entry, which stays on record but no longer counts.
+    await recordDay(db, await actor(hr.id), w.employeeId, { day: MON, in: '08:40', out: '', ...day }, at(MON, '09:05'));
+    expect(await row(at(MON, '09:05'))).toMatchObject({ firstIn: at(MON, '08:40').toISOString(), late: true, method: 'Recorded by HR' });
+    const adds = await db.attendanceCorrection.findMany({ where: { employeeId: w.employeeId, type: 'add_in' }, orderBy: { id: 'asc' }, select: { id: true, replacesId: true, status: true } });
+    expect(adds).toEqual([
+      { id: adds[0]!.id, replacesId: null, status: 'approved' },
+      { id: adds[1]!.id, replacesId: adds[0]!.id, status: 'approved' },
+    ]);
+
+    // A sign-out by hand, then a door scan the next day whose time HR moves.
+    await recordDay(db, await actor(hr.id), w.employeeId, { day: MON, in: '', out: '17:05', reasonCode: 'forgot_out', note: '' }, at(MON, '18:00'));
+    expect(await row(at(MON, '18:00'))).toMatchObject({ lastOut: at(MON, '17:05').toISOString(), stillIn: false });
+    const TUE = '2026-12-15';
+    await scanAs(w.id, code(screen.id, at(TUE, '08:20')), at(TUE, '08:20'));
+    expect((await row(at(TUE, '09:00'), TUE)).method).toBe('Door screen');
+    await recordDay(db, await actor(hr.id), w.employeeId, { day: TUE, in: '07:55', out: '', reasonCode: 'screen_down', note: '' }, at(TUE, '09:00'));
+    expect(await row(at(TUE, '09:00'), TUE)).toMatchObject({ firstIn: at(TUE, '07:55').toISOString(), late: false, method: 'Door screen · time corrected' });
+    expect(await db.attendanceCorrection.count({ where: { employeeId: w.employeeId, day: new Date(`${TUE}T00:00:00Z`), type: 'change_time' } })).toBe(1);
+
+    // Each change is audited with who made it; nobody records their own day; times can't be in the future.
+    expect(await db.auditEntry.count({ where: { action: 'attendance.correction_made', actorId: hr.id } })).toBe(4);
+    await expect(recordDay(db, await actor(hr.id), (await db.employee.findUniqueOrThrow({ where: { userId: hr.id } })).id, { day: MON, in: '08:00', out: '', ...day }, at(MON, '09:00'))).rejects.toMatchObject({ code: 'own_attendance' });
+    await expect(recordDay(db, await actor(hr.id), w.employeeId, { day: TUE, in: '', out: '23:00', reasonCode: 'forgot_out', note: '' }, at(TUE, '09:30'))).rejects.toMatchObject({ code: 'invalid_input' });
   });
 });

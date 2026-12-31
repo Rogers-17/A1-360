@@ -126,12 +126,12 @@ export async function loadFacts(
     }),
     db.attendanceCorrection.findMany({
       where: { employeeId: { in: employeeIds }, status: 'approved', day: { gte: startOfDay(from), lte: startOfDay(to) } },
-      select: { id: true, employeeId: true, type: true, day: true, scanId: true, newTime: true, decidedAt: true },
+      select: { id: true, employeeId: true, type: true, day: true, scanId: true, newTime: true, decidedAt: true, replacesId: true },
     }),
   ]);
   for (const s of scans) if (s.kind) out.get(s.employeeId)!.scans.push({ id: s.id, kind: s.kind, at: s.at });
   for (const c of corrections) {
-    out.get(c.employeeId)!.corrections.push({ id: c.id, type: c.type, day: dayOf(c.day), scanId: c.scanId, newTime: c.newTime, decidedAt: c.decidedAt ?? new Date(0) });
+    out.get(c.employeeId)!.corrections.push({ id: c.id, type: c.type, day: dayOf(c.day), scanId: c.scanId, newTime: c.newTime, decidedAt: c.decidedAt ?? new Date(0), replacesId: c.replacesId });
   }
   return out;
 }
