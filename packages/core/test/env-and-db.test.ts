@@ -30,9 +30,9 @@ describe('env', () => {
 });
 
 describe('DATABASE_URL → pool config', () => {
-  it('decodes the password and keeps UTC', () => {
+  it('decodes the password, keeps UTC and names the tables\' collation', () => {
     const config = poolConfigFromUrl(good.DATABASE_URL);
-    expect(config).toMatchObject({ host: '127.0.0.1', port: 3306, user: 'user', password: 'p@ss', database: 'a1360_dev', timezone: 'Z' });
+    expect(config).toMatchObject({ host: '127.0.0.1', port: 3306, user: 'user', password: 'p@ss', database: 'a1360_dev', timezone: 'Z', collation: 'UTF8MB4_UNICODE_CI' });
   });
 
   it('refuses a URL without a database or with the wrong scheme', () => {

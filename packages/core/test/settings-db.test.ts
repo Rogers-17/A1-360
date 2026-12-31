@@ -63,6 +63,13 @@ describe.skipIf(!url)('settings in the database', () => {
     await db?.$disconnect();
   });
 
+  it('talks to MySQL in the tables\' collation, so a LIKE search never mixes two', async () => {
+    // Hostinger's server default for utf8mb4 differs from the tables' and broke the staff ID seed.
+    const [row] = await db.$queryRaw<{ c: string }[]>`SELECT @@collation_connection AS c`;
+    expect(row?.c).toBe('utf8mb4_unicode_ci');
+    await expect(db.employee.findMany({ where: { staffId: { startsWith: 'A1-' } }, select: { staffId: true } })).resolves.toBeInstanceOf(Array);
+  });
+
   it('seeds once, and a second run adds nothing', async () => {
     const first = await seedSettings(db);
     expect(first).toMatchObject({ company: true, statuses: 7, serviceTypes: 3, questions: 16, policies: 9, sequences: 9 });

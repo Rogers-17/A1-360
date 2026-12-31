@@ -34,5 +34,9 @@ export function poolConfigFromUrl(databaseUrl: string): PoolConfig {
     ssl: ssl || undefined,
     // Keep DATETIME values in UTC end to end.
     timezone: 'Z',
+    // The tables' collation. Without it the driver runs a bare `SET NAMES utf8mb4`
+    // and the server's own default applies, which on Hostinger clashes with the
+    // tables in text comparisons (LIKE): "Illegal mix of collations".
+    collation: 'UTF8MB4_UNICODE_CI',
   };
 }
