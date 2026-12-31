@@ -54,9 +54,10 @@ export const NAV_MODULES: NavModule[] = [
     targets: [
       t('view_employees', '/hr/employees', 'Employees', true),
       t('manage_employees', '/hr/departments', 'Departments', true),
-      t('view_attendance_records', '/hr/attendance', 'Attendance'),
+      t('view_attendance_records', '/hr/attendance', 'Attendance', true),
+      t('manage_attendance_codes', '/hr/check-in-codes', 'Check-in codes', true),
+      t('clock_in_out', '/attendance', 'My attendance', true),
       t('request_leave', '/hr/leave/mine', 'My leave'),
-      t('clock_in_out', '/hr/clock', 'Clock in'),
     ],
   },
   {
@@ -103,6 +104,10 @@ export const PAGE_PERMISSIONS: Record<string, PermissionCode> = {
   '/settings/roles': 'manage_roles',
   '/hr/employees': 'view_employees',
   '/hr/departments': 'manage_employees',
+  '/hr/attendance': 'view_attendance_records',
+  '/hr/check-in-codes': 'manage_attendance_codes',
+  '/attendance': 'clock_in_out',
+  '/check-in': 'clock_in_out',
   '/settings/company': 'manage_company_details',
   '/settings/policy': 'manage_company_details',
   '/settings/service-types': 'manage_service_types',

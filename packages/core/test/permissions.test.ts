@@ -80,12 +80,16 @@ describe('permission map', () => {
 describe('navigation', () => {
   it('hides modules the user holds nothing in, and links not built yet', () => {
     const employee = navigationFor(mapForRoles('Employee'));
-    expect(employee.map((m) => m.key)).toEqual(['dashboard']);
+    expect(employee.map((m) => m.key)).toEqual(['dashboard', 'hr']);
+    expect(employee.find((m) => m.key === 'hr')?.links).toEqual([{ href: '/attendance', label: 'My attendance' }]);
     const admin = navigationFor(mapForRoles('Admin'));
     expect(admin.map((m) => m.key)).toEqual(['dashboard', 'hr', 'settings']);
     expect(admin.find((m) => m.key === 'hr')?.links).toEqual([
       { href: '/hr/employees', label: 'Employees' },
       { href: '/hr/departments', label: 'Departments' },
+      { href: '/hr/attendance', label: 'Attendance' },
+      { href: '/hr/check-in-codes', label: 'Check-in codes' },
+      { href: '/attendance', label: 'My attendance' },
     ]);
     expect(admin.find((m) => m.key === 'settings')?.links).toEqual([
       { href: '/settings/users', label: 'Users' },
