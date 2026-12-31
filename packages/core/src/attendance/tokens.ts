@@ -9,6 +9,10 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
  *    current and the previous window are accepted, so a code works for one
  *    to two rotations: a forwarded photo of the screen goes stale in seconds.
  *  - Printed code: `p1.<32 hex>`, a random 128-bit token stored on the code.
+ *  - Staff ID card: `s1.<staffId>.<version>.<mac>`. The staff ID stays
+ *    readable; the mac (HMAC-SHA256 under the same secret, 22 characters)
+ *    means a card can't be made up from a list of staff IDs, and raising the
+ *    version (a reissue) stops every older card at once.
  *
  * Palm Nova's code was a static UUID valid for weeks, with a 30-bit typed
  * short code and no rate limit.
@@ -27,9 +31,25 @@ export function doorToken(secret: string, screenId: number, window: number): str
 /** When the code for this window stops being shown. */
 export const windowEndsAt = (window: number, rotationSeconds: number) => new Date((window + 1) * rotationSeconds * 1000);
 
+const staffMac = (secret: string, staffId: string, version: number) =>
+  createHmac('sha256', secret).update(`staff:${staffId}:${version}`).digest('base64url').slice(0, 22);
+
+/** What a staff ID card's QR code holds. */
+export function staffToken(secret: string, staffId: string, version: number): string {
+  return `s1.${staffId}.${version}.${staffMac(secret, staffId, version)}`;
+}
+
+/** Is this card's mac genuine for that staff ID and version? (The version is checked against the record separately.) */
+export function checkStaffMac(secret: string, code: { staffId: string; version: number; mac: string }): boolean {
+  const expected = Buffer.from(staffMac(secret, code.staffId, code.version));
+  const given = Buffer.from(code.mac);
+  return expected.length === given.length && timingSafeEqual(expected, given);
+}
+
 export type ParsedCode =
   | { kind: 'door'; screenId: number; window: number; mac: string }
   | { kind: 'printed'; token: string }
+  | { kind: 'staff'; staffId: string; version: number; mac: string }
   | { kind: 'unknown' };
 
 /** Reads a code, or the check-in link that carries it. */
@@ -46,6 +66,9 @@ export function parseCode(raw: string): ParsedCode {
   if (door) return { kind: 'door', screenId: Number(door[1]), window: Number(door[2]), mac: door[3]! };
   const printed = /^p1\.([0-9a-f]{32})$/.exec(value);
   if (printed) return { kind: 'printed', token: printed[1]! };
+  // A staff ID may itself hold dots, so the ID is everything between the prefix and the last two parts.
+  const staff = /^s1\.(.{1,30})\.(\d{1,6})\.([A-Za-z0-9_-]{22})$/.exec(value);
+  if (staff) return { kind: 'staff', staffId: staff[1]!, version: Number(staff[2]), mac: staff[3]! };
   return { kind: 'unknown' };
 }
 

@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   atTime,
   checkDoorCode,
+  checkStaffMac,
   checkInUrl,
   correctionInput,
   csvCell,
@@ -18,6 +19,7 @@ import {
   MONTH_CSV_HEADER,
   monthTotals,
   parseCode,
+  staffToken,
   printedCodeInput,
   screenInput,
   splitName,
@@ -185,6 +187,21 @@ describe('check-in codes', () => {
     expect(parseCode(`p1.${'a'.repeat(32)}`)).toEqual({ kind: 'printed', token: 'a'.repeat(32) });
     expect(parseCode('https://evil.test/check-in?c=nonsense').kind).toBe('unknown');
     expect(parseCode('p1.NOTHEX').kind).toBe('unknown');
+  });
+
+  it('signs a staff card, reads staff IDs with dots, and refuses a bare or forged ID', () => {
+    const card = parseCode(staffToken(secret, 'A1-001', 2));
+    expect(card).toMatchObject({ kind: 'staff', staffId: 'A1-001', version: 2 });
+    const staff = card as Extract<typeof card, { kind: 'staff' }>;
+    expect(checkStaffMac(secret, staff)).toBe(true);
+    // Another staff ID or version with the same mac is refused.
+    expect(checkStaffMac(secret, { ...staff, staffId: 'A1-002' })).toBe(false);
+    expect(checkStaffMac(secret, { ...staff, version: 1 })).toBe(false);
+    expect(checkStaffMac('another-secret-0123456789abcdef0123', staff)).toBe(false);
+    expect(parseCode(staffToken(secret, 'HQ.7', 1))).toMatchObject({ kind: 'staff', staffId: 'HQ.7', version: 1 });
+    // Typing a raw staff ID is not a card.
+    expect(parseCode('A1-001').kind).toBe('unknown');
+    expect(parseCode('s1.A1-001.1.short').kind).toBe('unknown');
   });
 });
 
