@@ -63,6 +63,7 @@ export const AUDIT_ACTIONS = [
   'attendance.holiday_added',
   'attendance.holiday_removed',
   'attendance.absence_emails_sent',
+  'attendance.email_updated',
   'employee.staff_card_reissued',
 ] as const;
 

@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { Prisma, type PrismaClient } from '../../generated/prisma/client';
 import { effectiveEvents, isCheckedIn, isLate, isWorkingDay } from '../../attendance/days';
 import { dayOf, nextDay, startOfDay, timeOfDay } from '../../attendance/time';
-import { checkDoorCode, parseCode } from '../../attendance/tokens';
+import { checkDoorCode, checkStaffMac, hashSecret, parseCode } from '../../attendance/tokens';
 import { audit } from '../../audit';
 import { notFound, RuleError, type Actor } from '../errors';
 import { attendancePolicy, holidaysBetween, loadFacts, METHOD_LABELS } from './common';
@@ -13,6 +14,8 @@ import { attendancePolicy, holidaysBetween, loadFacts, METHOD_LABELS } from './c
  */
 
 export type RefusalCode = 'code_unknown' | 'code_expired' | 'code_stopped' | 'screen_unpaired' | 'device_tied' | 'device_shared' | 'too_soon';
+/** Refusals that only a staff card at a door tablet can get. */
+export type CardRefusalCode = 'card_old' | 'card_inactive';
 
 /** Two scans this close together are a double scan, not a check-out. */
 export const MIN_GAP_MS = 2 * 60_000;
@@ -191,8 +194,9 @@ async function findRepeat(db: PrismaClient, employeeId: number, requestId: strin
     },
   });
   if (!s) return null;
-  if (s.result === 'refused') throw new CheckInRefused(s.refusedReason ?? 'code_unknown');
-  const method = s.method ?? 'door_screen';
+  // Phone requests are never staff-card scans, so the card-only reasons and method can't appear here.
+  if (s.result === 'refused') throw new CheckInRefused(s.refusedReason && s.refusedReason !== 'card_old' && s.refusedReason !== 'card_inactive' ? s.refusedReason : 'code_unknown');
+  const method = s.method === 'printed_code' ? 'printed_code' : 'door_screen';
   return {
     scanId: s.id,
     kind: s.kind ?? 'in',
@@ -232,4 +236,104 @@ export async function requestPhoneMove(db: PrismaClient, actor: Actor, deviceHas
     summary: 'Asked HR to move their check-in phone',
   });
   return { status: 'pending' };
+}
+
+// Staff cards at a door tablet (P3d Stage 5, SmartSchool's flow) --------------
+
+/** A second scan of the same card this soon is the same scan, not a sign-out. */
+export const CARD_REPEAT_MS = 60_000;
+
+export type CardPerson = {
+  userId: string;
+  name: string;
+  staffId: string;
+  jobTitle: string | null;
+  department: string | null;
+  gender: 'male' | 'female' | null;
+};
+
+export type CardScanResult =
+  | { result: 'in' | 'out'; at: string; late: boolean; judged: boolean; scanId: number; employeeId: number; person: CardPerson }
+  /** The card was scanned again within a minute: nothing new is recorded. */
+  | { result: 'repeat'; at: string; kind: 'in' | 'out'; person: CardPerson }
+  | { result: 'refused'; message: string; person: CardPerson | null };
+
+const CARD_REFUSED = 'That card didn’t work. Use the card HR gave you most recently, or check in with your phone.';
+
+/**
+ * A staff card held up to a paired door tablet (or typed by its USB scanner).
+ * The card's signature, its version and the person's place on the register
+ * are checked, then the scan goes through the same rules as a phone scan:
+ * the first of the day is "in" (on time or late), the next "out". A card
+ * that can't be tied to a person is refused without a record.
+ */
+export async function cardScan(
+  db: PrismaClient,
+  cookie: string | undefined,
+  raw: string,
+  meta: { userAgent: string | null },
+  options: { now: Date; secret: string },
+): Promise<CardScanResult> {
+  const { now } = options;
+  const screen = cookie ? await db.doorScreen.findUnique({ where: { cookieHash: hashSecret(cookie) }, select: { id: true, isActive: true, mode: true } }) : null;
+  if (!screen || !screen.isActive) throw new RuleError(403, 'screen_not_paired', 'This screen is not set up. Ask HR for a pairing link.');
+  if (screen.mode === 'door_code') throw new RuleError(409, 'cards_off', 'This screen is not set up to read staff cards. HR can switch it on in Check-in codes.');
+
+  const code = parseCode(raw);
+  if (code.kind !== 'staff' || !checkStaffMac(options.secret, code)) return { result: 'refused', message: CARD_REFUSED, person: null };
+  const employee = await db.employee.findUnique({
+    where: { staffId: code.staffId },
+    select: {
+      id: true,
+      isActive: true,
+      qrVersion: true,
+      staffId: true,
+      jobTitle: true,
+      department: { select: { name: true } },
+      user: { select: { id: true, name: true, personalProfile: { select: { gender: true } } } },
+    },
+  });
+  if (!employee) return { result: 'refused', message: CARD_REFUSED, person: null };
+  const person: CardPerson = {
+    userId: employee.user.id,
+    name: employee.user.name,
+    staffId: employee.staffId,
+    jobTitle: employee.jobTitle,
+    department: employee.department?.name ?? null,
+    gender: employee.user.personalProfile?.gender ?? null,
+  };
+  const userAgent = meta.userAgent ? meta.userAgent.slice(0, 200) : null;
+  const base = { employeeId: employee.id, at: now, method: 'staff_card' as const, doorScreenId: screen.id, userAgent, requestId: `card-${randomUUID()}` };
+
+  const refusal: CardRefusalCode | null = code.version !== employee.qrVersion ? 'card_old' : !employee.isActive ? 'card_inactive' : null;
+  if (refusal) {
+    await db.attendanceScan.create({ data: { ...base, result: 'refused', refusedReason: refusal } });
+    return {
+      result: 'refused',
+      message: refusal === 'card_old' ? 'That card has been replaced by a newer one. Use your new card, or ask HR.' : 'That card is for someone no longer on the staff register.',
+      person: refusal === 'card_old' ? person : null,
+    };
+  }
+
+  const today = dayOf(now);
+  const [policy, holidays] = await Promise.all([attendancePolicy(db), holidaysBetween(db, today, today)]);
+  const outcome = await db.$transaction(async (tx) => {
+    // One scan at a time per person, as for phones.
+    await tx.$queryRaw`SELECT id FROM employee WHERE id = ${employee.id} FOR UPDATE`;
+    const facts = (await loadFacts(tx, [employee.id], today, today)).get(employee.id)!;
+    const last = facts.scans[facts.scans.length - 1];
+    if (last && now.getTime() - last.at.getTime() < CARD_REPEAT_MS) return { repeat: true, at: last.at, kind: last.kind } as const;
+    const kind = isCheckedIn(effectiveEvents(facts.scans, facts.corrections)) ? ('out' as const) : ('in' as const);
+    const scan = await tx.attendanceScan.create({ data: { ...base, result: 'accepted', kind }, select: { id: true } });
+    return { repeat: false, scanId: scan.id, kind } as const;
+  });
+  if (outcome.repeat) return { result: 'repeat', at: outcome.at.toISOString(), kind: outcome.kind, person };
+
+  let late = false;
+  if (outcome.kind === 'in') {
+    const facts = (await loadFacts(db, [employee.id], today, today)).get(employee.id)!;
+    const firstIn = effectiveEvents(facts.scans, facts.corrections).find((e) => e.kind === 'in');
+    late = firstIn?.scanId === outcome.scanId && isWorkingDay(today, { restDays: policy.restDays, holidays }) && isLate(now, policy.lateness);
+  }
+  return { result: outcome.kind, at: now.toISOString(), late, judged: policy.lateness.judged, scanId: outcome.scanId, employeeId: employee.id, person };
 }

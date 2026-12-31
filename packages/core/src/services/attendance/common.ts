@@ -136,4 +136,4 @@ export async function loadFacts(
   return out;
 }
 
-export const METHOD_LABELS = { door_screen: 'Door screen', printed_code: 'Printed code' } as const;
+export const METHOD_LABELS = { door_screen: 'Door screen', printed_code: 'Printed code', staff_card: 'Staff card' } as const;

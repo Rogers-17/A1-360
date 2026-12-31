@@ -98,15 +98,24 @@ const rotation = z.coerce
   .int()
   .refine((n) => (ROTATION_CHOICES as readonly number[]).includes(n), 'Choose 15, 20, 30 or 60 seconds.');
 
+export const SCREEN_MODES = ['door_code', 'staff_cards', 'both'] as const;
+export const SCREEN_CAMERAS = ['front', 'back'] as const;
+
 export const screenInput = z.object({
   name: z.string('Name the screen.').trim().min(2, 'Name the screen.').max(60, 'At most 60 characters.'),
   place: z.string('Say where it is.').trim().min(2, 'Say where it is.').max(80, 'At most 80 characters.'),
   rotationSeconds: rotation.default(20),
+  /** Show the changing code, read staff cards, or both (P3d Stage 5). */
+  mode: z.enum(SCREEN_MODES, 'Choose what the screen does.').default('door_code'),
+  camera: z.enum(SCREEN_CAMERAS, 'Choose the camera.').default('front'),
 });
 
 export const screenUpdate = screenInput.extend({ isActive: z.boolean() });
 
 export const pairInput = z.object({ token: z.string().trim().min(20).max(100) });
+
+/** What a door tablet read from a staff card: the camera's QR text, or what a USB scanner typed. */
+export const cardScanInput = z.object({ code: z.string('Scan a staff card.').trim().min(1, 'Scan a staff card.').max(300, 'That is not a staff card.') });
 
 export const printedCodeInput = z.object({
   place: z.string('Say where the code will hang.').trim().min(2, 'Say where the code will hang.').max(80, 'At most 80 characters.'),

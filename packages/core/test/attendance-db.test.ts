@@ -8,11 +8,20 @@ import { execSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { doorToken, hashSecret, windowOf, correctionInput, dayCorrectionInput, MONTH_CSV_HEADER, REGISTER_CSV_HEADER } from '../src/attendance';
+import { doorToken, hashSecret, staffToken, windowOf, correctionInput, dayCorrectionInput, MONTH_CSV_HEADER, REGISTER_CSV_HEADER } from '../src/attendance';
 import { createPrisma, poolConfigFromUrl, type PrismaClient } from '../src/db';
 import {
+  absenceMessage,
+  absenceTemplate,
   approveCorrection,
+  attendanceEmails,
+  cardScan,
   checkIn,
+  checkInEmail,
+  codesOverview,
+  recordEmailOutcome,
+  testEmail,
+  updateAttendanceEmail,
   CheckInRefused,
   currentDoorCode,
   decidePhoneRequest,
@@ -82,6 +91,7 @@ describe.skipIf(!url)('attendance in the database', () => {
   };
 
   async function clean() {
+    await db.attendanceEmail.deleteMany({});
     await db.attendanceCorrection.deleteMany({});
     await db.attendanceScan.deleteMany({});
     await db.printedCode.deleteMany({});
@@ -356,5 +366,93 @@ describe.skipIf(!url)('attendance in the database', () => {
     expect(toBoss?.people.map((p) => p.name)).toEqual(['[Technician 12]']);
     expect(plan.lists.find((l) => l.name === '[HR 4]')?.people.length).toBe(plan.absent);
     expect(await planAbsenceEmails(db, at(MON, '10:10'))).toEqual({ send: false, reason: 'already_sent' });
+  });
+  it('records staff cards at a door tablet through the same check-in rules', async () => {
+    const w = await person('[Technician 1]', ['technician']);
+    const left = await person('[Technician 2]', ['technician'], { endedAt: new Date('2026-11-30T00:00:00Z') });
+    const staffId = async (employeeId: number) => (await db.employee.findUniqueOrThrow({ where: { id: employeeId }, select: { staffId: true } })).staffId;
+    const card = async (employeeId: number, version = 1, secret = SECRET) => staffToken(secret, await staffId(employeeId), version);
+    await db.doorScreen.create({ data: { name: 'Card tablet', place: 'Head office', mode: 'staff_cards', cookieHash: hashSecret('card-tablet-cookie') } });
+    await db.doorScreen.create({ data: { name: 'Code only', place: 'Store', mode: 'door_code', cookieHash: hashSecret('code-only-cookie') } });
+    const scan = async (code: string, now: Date, cookie = 'card-tablet-cookie') => cardScan(db, cookie, code, { userAgent: 'tablet' }, { now, secret: SECRET });
+
+    const first = await scan(await card(w.employeeId), at(MON, '08:20'));
+    expect(first).toMatchObject({ result: 'in', late: true, judged: true, person: { name: '[Technician 1]', gender: null } });
+    expect(await scan(await card(w.employeeId), at(MON, '08:20', '40'))).toMatchObject({ result: 'repeat', kind: 'in', at: at(MON, '08:20').toISOString() });
+    expect(await scan(await card(w.employeeId), at(MON, '17:02'))).toMatchObject({ result: 'out' });
+    const accepted = await db.attendanceScan.findMany({ where: { employeeId: w.employeeId, result: 'accepted' }, select: { method: true, deviceHash: true } });
+    expect(accepted).toEqual([
+      { method: 'staff_card', deviceHash: null },
+      { method: 'staff_card', deviceHash: null },
+    ]);
+
+    // A card from before a reissue, and one for someone who left, are refused and kept in the log.
+    await db.employee.update({ where: { id: w.employeeId }, data: { qrVersion: 2 } });
+    expect(await scan(await card(w.employeeId, 1), at(MON, '17:30'))).toMatchObject({ result: 'refused', person: { name: '[Technician 1]' } });
+    expect(await scan(await card(left.employeeId), at(MON, '17:31'))).toMatchObject({ result: 'refused', person: null });
+    expect((await db.attendanceScan.findMany({ where: { result: 'refused' }, select: { refusedReason: true }, orderBy: { id: 'asc' } })).map((r) => r.refusedReason)).toEqual(['card_old', 'card_inactive']);
+
+    // A made-up card can't be tied to anyone: refused, nothing recorded.
+    const before = await db.attendanceScan.count();
+    expect(await scan(await card(w.employeeId, 2, 'another-secret-0123456789abcdef0123'), at(MON, '17:32'))).toMatchObject({ result: 'refused', person: null });
+    expect(await scan('d1.1.2.aaaaaaaaaaaaaaaaaaaaaa', at(MON, '17:33'))).toMatchObject({ result: 'refused' });
+    expect(await db.attendanceScan.count()).toBe(before);
+
+    // Only a paired tablet set to read cards takes them.
+    await expect(scan(await card(w.employeeId, 2), at(MON, '17:34'), 'code-only-cookie')).rejects.toMatchObject({ status: 409, code: 'cards_off' });
+    await expect(scan(await card(w.employeeId, 2), at(MON, '17:34'), 'not-a-tablet')).rejects.toMatchObject({ status: 403, code: 'screen_not_paired' });
+
+    const o = await codesOverview(db, at(MON, '18:00'));
+    expect(o.kpis.checkedIn).toMatchObject({ total: 1, card: 1, door: 0 });
+    expect(o.kpis.cardScans).toBe(2);
+    expect(o.scans.find((x) => x.result === 'accepted')).toMatchObject({ method: 'Staff card', methodKey: 'staff_card', where: 'Card tablet', device: null });
+  });
+
+  it('builds the attendance emails from the templates, counts sends and failures, and audits changes', async () => {
+    const w = await person('[Technician 1]', ['technician']);
+    const hr = await person('[HR officer]', ['hr']);
+    const screen = await pairedScreen();
+    const inScan = await scanAs(w.id, code(screen.id, at(MON, '08:05')), at(MON, '08:05'));
+
+    // Off by default.
+    expect(await checkInEmail(db, inScan.scanId, false)).toBeNull();
+    expect((await attendanceEmails(db)).map((e) => [e.kind, e.enabled, e.sentCount])).toEqual([
+      ['check_in', false, 0],
+      ['absence', false, 0],
+    ]);
+
+    await updateAttendanceEmail(db, { userId: hr.id }, 'check_in', { enabled: true, subject: 'In {{date}} {{nope}}', body: 'Hi {{name}}, {{staff_id}} at {{time}}: {{status}}.' });
+    const audit = await db.auditEntry.findFirstOrThrow({ where: { action: 'attendance.email_updated' } });
+    expect(audit.summary).toBe('Changed the check-in email (switched on)');
+    const staffId = (await db.employee.findUniqueOrThrow({ where: { id: w.employeeId }, select: { staffId: true } })).staffId;
+    expect(await checkInEmail(db, inScan.scanId, false)).toEqual({
+      to: expect.stringMatching(/@attendance\.test$/),
+      subject: 'In Monday 14 December 2026 {{nope}}',
+      text: `Hi [Technician 1], ${staffId} at 8:05 AM: On time.`,
+    });
+    // Saving the same values again changes nothing and logs nothing.
+    await updateAttendanceEmail(db, { userId: hr.id }, 'check_in', { enabled: true, subject: 'In {{date}} {{nope}}', body: 'Hi {{name}}, {{staff_id}} at {{time}}: {{status}}.' });
+    expect(await db.auditEntry.count({ where: { action: 'attendance.email_updated' } })).toBe(1);
+
+    const outScan = await scanAs(w.id, code(screen.id, at(MON, '17:00')), at(MON, '17:00'));
+    expect(await checkInEmail(db, outScan.scanId, false)).toBeNull();
+
+    await recordEmailOutcome(db, 'check_in', true, at(MON, '08:06'));
+    await recordEmailOutcome(db, 'check_in', false, at(MON, '08:07'), 2);
+    await recordEmailOutcome(db, 'absence', true, at(MON, '10:00'), 3);
+    const [ci, ab] = await attendanceEmails(db);
+    expect(ci).toMatchObject({ sentCount: 1, failedCount: 2, lastFailedAt: at(MON, '08:07').toISOString(), updatedBy: '[HR officer]' });
+    expect(ab).toMatchObject({ sentCount: 3, failedCount: 0, enabled: false });
+
+    // The absence email has no switch of its own (its send time is the switch); the list and link are always added.
+    await updateAttendanceEmail(db, { userId: hr.id }, 'absence', { enabled: true, subject: 'Absent {{date}}', body: 'Dear {{name}}, today ({{date}}):' });
+    const t = await absenceTemplate(db);
+    expect((await attendanceEmails(db))[1]!.enabled).toBe(false);
+    const m = absenceMessage(t, { to: 'sup@attendance.test', name: '[Supervisor]', people: [{ name: '[Technician 1]', staffId }] }, MON, 'https://360.example/');
+    expect(m.subject).toBe('Absent Monday 14 December 2026');
+    expect(m.text).toBe(`Dear [Supervisor], today (Monday 14 December 2026):\n\n- [Technician 1] (${staffId})\n\nIf someone is on leave, working off-site or forgot to scan, record it as a correction:\nhttps://360.example/hr/attendance`);
+
+    const test = await testEmail(db, { userId: hr.id }, 'check_in', { subject: 'Hi {{name}}', body: 'Status {{status}}' }, 'https://360.example', at(MON, '09:00'));
+    expect(test).toMatchObject({ subject: '[Test] Hi [HR officer]', text: 'Status On time', to: expect.stringMatching(/@attendance\.test$/) });
   });
 });

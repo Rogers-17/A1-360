@@ -31,12 +31,13 @@ model User {
   auditEntries AuditEntry[]
 
   // P1 settings: who last changed what (kept when the user is removed).
-  companyUpdates      CompanyDetail[]      @relation("CompanyUpdatedBy")
-  policyUpdates       PolicySetting[]      @relation("PolicyUpdatedBy")
-  serviceTypesRetired ServiceType[]        @relation("ServiceTypeDeactivatedBy")
-  questionsRetired    AssessmentQuestion[] @relation("QuestionRetiredBy")
-  statusesRetired     StatusOption[]       @relation("StatusDeactivatedBy")
-  numberingUpdates    NumberSequence[]     @relation("NumberingUpdatedBy")
+  companyUpdates         CompanyDetail[]      @relation("CompanyUpdatedBy")
+  policyUpdates          PolicySetting[]      @relation("PolicyUpdatedBy")
+  attendanceEmailUpdates AttendanceEmail[]    @relation("AttendanceEmailUpdatedBy")
+  serviceTypesRetired    ServiceType[]        @relation("ServiceTypeDeactivatedBy")
+  questionsRetired       AssessmentQuestion[] @relation("QuestionRetiredBy")
+  statusesRetired        StatusOption[]       @relation("StatusDeactivatedBy")
+  numberingUpdates       NumberSequence[]     @relation("NumberingUpdatedBy")
 
   // P2 people
   employee           Employee?
@@ -541,6 +542,8 @@ enum ScanKind {
 enum ScanMethod {
   door_screen
   printed_code
+  /// A staff ID card's QR code, read by a door tablet (P3d Stage 5).
+  staff_card
 }
 
 enum ScanRefusal {
@@ -551,6 +554,10 @@ enum ScanRefusal {
   device_tied
   device_shared
   too_soon
+  /// A staff card from before a reissue.
+  card_old
+  /// A staff card for someone no longer on the register.
+  card_inactive
 }
 
 /// Every check-in attempt, accepted or refused (the refused ones are the
@@ -629,6 +636,18 @@ model AttendanceCorrection {
   @@map("attendance_correction")
 }
 
+/// What a door tablet does: show the changing code, read staff cards, or both.
+enum DoorScreenMode {
+  door_code
+  staff_cards
+  both
+}
+
+enum DoorCamera {
+  front
+  back
+}
+
 /// A tablet by the door showing a code that changes every few seconds.
 /// Paired once; only hashes of its cookie and pairing link are kept.
 model DoorScreen {
@@ -636,6 +655,9 @@ model DoorScreen {
   name             String           @db.VarChar(60)
   place            String           @db.VarChar(80)
   rotationSeconds  Int              @default(20)
+  mode             DoorScreenMode   @default(door_code)
+  /// The camera that reads staff cards.
+  camera           DoorCamera       @default(front)
   cookieHash       String?          @unique @db.Char(64)
   pairingHash      String?          @unique @db.Char(64)
   pairingExpiresAt DateTime?
@@ -671,6 +693,30 @@ model PrintedCode {
 
   @@unique([place, version])
   @@map("printed_code")
+}
+
+enum AttendanceEmailKind {
+  check_in
+  absence
+}
+
+/// The attendance emails HR sets up on Check-in codes: the subject and body
+/// templates, and how many went out or failed. The check-in email is off
+/// until HR switches it on; the absence email's on/off is its send time
+/// (policy attendance_absence_email_at).
+model AttendanceEmail {
+  kind         AttendanceEmailKind @id
+  enabled      Boolean             @default(false)
+  subject      String              @db.VarChar(150)
+  body         String              @db.Text
+  sentCount    Int                 @default(0)
+  failedCount  Int                 @default(0)
+  lastFailedAt DateTime?
+  updatedById  String?             @db.VarChar(36)
+  updatedBy    User?               @relation("AttendanceEmailUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  updatedAt    DateTime            @updatedAt
+
+  @@map("attendance_email")
 }
 
 /// The phone an account is tied to, while the one-phone switch is on.

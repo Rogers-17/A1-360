@@ -1,10 +1,9 @@
 import { timingSafeEqual } from 'node:crypto';
 import { Router, type RequestHandler } from 'express';
 import { databaseIsUp } from '@a1/core/db';
-import { planAbsenceEmails, recordAbsenceEmails } from '@a1/core/services';
+import { absenceMessage, absenceTemplate, planAbsenceEmails, recordAbsenceEmails, recordEmailOutcome } from '@a1/core/services';
 import type { AppDeps } from '../deps';
 import { unauthorized } from '../lib/http-error';
-import { absenceMail } from '../lib/mail';
 
 /** Constant-time compare of the x-a1-cron-secret header. The secret is never logged. */
 export function secretMatches(given: string | undefined, expected: string): boolean {
@@ -39,11 +38,12 @@ export function cronRoutes(deps: AppDeps): Router {
   router.get('/attendance-absent', async (_req, res) => {
     const plan = await planAbsenceEmails(deps.db, deps.now());
     if (!plan.send) return res.json({ sent: 0, reason: plan.reason });
+    const template = await absenceTemplate(deps.db);
     let sent = 0;
     let failed = 0;
     for (const list of plan.lists) {
       try {
-        await deps.sendMail(absenceMail({ ...list, day: plan.day, appUrl: deps.env.APP_URL }));
+        await deps.sendMail(absenceMessage(template, list, plan.day, deps.env.APP_URL));
         sent++;
       } catch (error) {
         failed++;
@@ -51,6 +51,8 @@ export function cronRoutes(deps: AppDeps): Router {
       }
     }
     await recordAbsenceEmails(deps.db, plan.day, sent, failed, plan.absent);
+    await recordEmailOutcome(deps.db, 'absence', true, deps.now(), sent);
+    await recordEmailOutcome(deps.db, 'absence', false, deps.now(), failed);
     res.json({ sent, failed, absent: plan.absent });
   });
 

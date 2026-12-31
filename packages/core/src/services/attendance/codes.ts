@@ -6,6 +6,7 @@ import { checkInUrl, doorToken, hashSecret, newPrintedToken, newSecret, windowEn
 import { audit } from '../../audit';
 import { conflict, invalid, notFound, RuleError, type Actor } from '../errors';
 import { attendancePolicy, holidaysBetween, METHOD_LABELS, type AttendancePolicy } from './common';
+import { attendanceEmails, type AttendanceEmailView } from './emails';
 
 /**
  * Check-in codes (canvas CheckInCodes and CheckInScreen): door screens that
@@ -30,6 +31,9 @@ export type ScreenView = {
   name: string;
   place: string;
   rotationSeconds: number;
+  /** Show the changing code, read staff cards, or both (P3d Stage 5). */
+  mode: ScreenMode;
+  camera: ScreenCamera;
   isActive: boolean;
   paired: boolean;
   online: boolean;
@@ -41,11 +45,17 @@ export type ScreenView = {
   lastScan: { at: string; name: string } | null;
 };
 
-const screenView = (s: { id: number; name: string; place: string; rotationSeconds: number; isActive: boolean; cookieHash: string | null; lastSeenAt: Date | null; pairingHash: string | null; pairingExpiresAt: Date | null }, now: Date): ScreenView => ({
+export type ScreenMode = 'door_code' | 'staff_cards' | 'both';
+export type ScreenCamera = 'front' | 'back';
+type ScreenFields = { name: string; place: string; rotationSeconds: number; mode: ScreenMode; camera: ScreenCamera };
+
+const screenView = (s: { id: number; name: string; place: string; rotationSeconds: number; mode: ScreenMode; camera: ScreenCamera; isActive: boolean; cookieHash: string | null; lastSeenAt: Date | null; pairingHash: string | null; pairingExpiresAt: Date | null }, now: Date): ScreenView => ({
   id: s.id,
   name: s.name,
   place: s.place,
   rotationSeconds: s.rotationSeconds,
+  mode: s.mode,
+  camera: s.camera,
   isActive: s.isActive,
   paired: !!s.cookieHash,
   online: !!s.cookieHash && s.isActive && !!s.lastSeenAt && now.getTime() - s.lastSeenAt.getTime() < ONLINE_MS,
@@ -56,7 +66,7 @@ const screenView = (s: { id: number; name: string; place: string; rotationSecond
   lastScan: null,
 });
 
-export async function createScreen(db: PrismaClient, actor: Actor, input: { name: string; place: string; rotationSeconds: number }, now: Date): Promise<ScreenView> {
+export async function createScreen(db: PrismaClient, actor: Actor, input: ScreenFields, now: Date): Promise<ScreenView> {
   const s = await db.doorScreen.create({ data: { ...input, createdById: actor.userId } });
   await audit(db, { ...meta(actor), action: 'attendance.screen_created', targetType: 'door_screen', targetId: String(s.id), summary: `Added door screen "${s.name}" (${s.place})` });
   return screenView(s, now);
@@ -66,7 +76,7 @@ export async function updateScreen(
   db: PrismaClient,
   actor: Actor,
   id: number,
-  input: { name: string; place: string; rotationSeconds: number; isActive: boolean },
+  input: ScreenFields & { isActive: boolean },
   now: Date,
 ): Promise<ScreenView> {
   const before = await db.doorScreen.findUnique({ where: { id } });
@@ -79,7 +89,7 @@ export async function updateScreen(
     targetId: String(id),
     summary: `Changed door screen "${s.name}"`,
     details: {
-      before: { name: before.name, place: before.place, rotationSeconds: before.rotationSeconds, isActive: before.isActive },
+      before: { name: before.name, place: before.place, rotationSeconds: before.rotationSeconds, mode: before.mode, camera: before.camera, isActive: before.isActive },
       after: input,
     },
   });
@@ -122,6 +132,9 @@ export type DoorCode = {
   expiresAt: string;
   serverTime: string;
   rotationSeconds: number;
+  /** What the tablet shows: the code, the staff card reader, or both. */
+  mode: ScreenMode;
+  camera: ScreenCamera;
   screen: { name: string; place: string };
   /** The last check-ins here today (canvas CheckInScreen "Last check-ins here"). */
   recent: { name: string; department: string | null; at: string; kind: 'in' | 'out'; late: boolean }[];
@@ -169,6 +182,8 @@ export async function currentDoorCode(db: PrismaClient, cookie: string | undefin
     expiresAt: windowEndsAt(window, s.rotationSeconds).toISOString(),
     serverTime: now.toISOString(),
     rotationSeconds: s.rotationSeconds,
+    mode: s.mode,
+    camera: s.camera,
     screen: { name: s.name, place: s.place },
     recent: recent.map((r) => {
       const kind = r.kind ?? 'in';
@@ -293,7 +308,7 @@ export type ScanLogRow = {
   kind: 'in' | 'out' | null;
   method: string | null;
   /** The method's key, for the log's filter chips. */
-  methodKey: 'door_screen' | 'printed_code' | null;
+  methodKey: 'door_screen' | 'printed_code' | 'staff_card' | null;
   where: string | null;
   refusedReason: string | null;
   /** The last four characters of the phone's hash, to tell phones apart without identifying them. */
@@ -304,8 +319,9 @@ export type CodesOverview = {
   kpis: {
     doorScans: number;
     printedScans: number;
+    cardScans: number;
     /** People checked in today, by how their first check-in was made. */
-    checkedIn: { total: number; door: number; printed: number };
+    checkedIn: { total: number; door: number; printed: number; card: number };
     late: number;
     refused: number;
     screensOnline: number;
@@ -317,12 +333,13 @@ export type CodesOverview = {
   phoneRequests: { id: number; name: string; staffId: string | null; createdAt: string }[];
   scans: ScanLogRow[];
   rules: AttendancePolicy;
+  emails: AttendanceEmailView[];
 };
 
 export async function codesOverview(db: PrismaClient, now: Date): Promise<CodesOverview> {
   const today = dayOf(now);
   const range = { gte: startOfDay(today), lt: startOfDay(nextDay(today)) };
-  const [screens, codes, requests, scans, policy] = await Promise.all([
+  const [screens, codes, requests, scans, policy, emails] = await Promise.all([
     db.doorScreen.findMany({ orderBy: [{ isActive: 'desc' }, { name: 'asc' }] }),
     db.printedCode.findMany({
       orderBy: [{ place: 'asc' }, { version: 'desc' }],
@@ -352,6 +369,7 @@ export async function codesOverview(db: PrismaClient, now: Date): Promise<CodesO
       },
     }),
     attendancePolicy(db),
+    attendanceEmails(db),
   ]);
   // The last scan through each screen, any day.
   const lastScans = screens.length
@@ -375,7 +393,13 @@ export async function codesOverview(db: PrismaClient, now: Date): Promise<CodesO
     kpis: {
       doorScans: accepted.filter((s) => s.method === 'door_screen').length,
       printedScans: accepted.filter((s) => s.method === 'printed_code').length,
-      checkedIn: { total: firsts.length, door: firsts.filter((f) => f.method === 'door_screen').length, printed: firsts.filter((f) => f.method === 'printed_code').length },
+      cardScans: accepted.filter((s) => s.method === 'staff_card').length,
+      checkedIn: {
+        total: firsts.length,
+        door: firsts.filter((f) => f.method === 'door_screen').length,
+        printed: firsts.filter((f) => f.method === 'printed_code').length,
+        card: firsts.filter((f) => f.method === 'staff_card').length,
+      },
       late,
       refused: scans.length - accepted.length,
       screensOnline: screenViews.filter((s) => s.online).length,
@@ -403,11 +427,12 @@ export async function codesOverview(db: PrismaClient, now: Date): Promise<CodesO
       result: s.result,
       kind: s.kind,
       method: s.method ? METHOD_LABELS[s.method] : null,
-      methodKey: s.method === 'door_screen' || s.method === 'printed_code' ? s.method : null,
+      methodKey: s.method,
       where: s.doorScreen?.name ?? (s.printedCode ? `${s.printedCode.place} (printed v${s.printedCode.version})` : null),
       refusedReason: s.refusedReason,
       device: s.deviceHash ? s.deviceHash.slice(-4) : null,
     })),
     rules: policy,
+    emails,
   };
 }

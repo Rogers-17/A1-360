@@ -8,6 +8,7 @@ const ROUTES: { method: 'get' | 'post' | 'patch' | 'delete'; path: string; needs
   { method: 'patch', path: '/api/v1/attendance/scans/1/late-reason', needs: 'clock_in_out' },
   { method: 'get', path: '/api/v1/attendance/me', needs: 'clock_in_out' },
   { method: 'post', path: '/api/v1/attendance/me/corrections', needs: 'clock_in_out' },
+  { method: 'post', path: '/api/v1/attendance/me/corrections/day', needs: 'clock_in_out' },
   { method: 'post', path: '/api/v1/attendance/me/phone-request', needs: 'clock_in_out' },
   { method: 'get', path: '/api/v1/attendance/today', needs: 'view_attendance_records' },
   { method: 'get', path: '/api/v1/attendance/month', needs: 'view_attendance_records' },
@@ -31,6 +32,8 @@ const ROUTES: { method: 'get' | 'post' | 'patch' | 'delete'; path: string; needs
   { method: 'get', path: '/api/v1/attendance/printed-codes/1/sheet', needs: 'manage_attendance_codes' },
   { method: 'post', path: '/api/v1/attendance/phone-requests/1/move', needs: 'manage_attendance_codes' },
   { method: 'post', path: '/api/v1/attendance/phone-requests/1/decline', needs: 'manage_attendance_codes' },
+  { method: 'patch', path: '/api/v1/attendance/emails/check_in', needs: 'manage_attendance_codes' },
+  { method: 'post', path: '/api/v1/attendance/emails/absence/test', needs: 'manage_attendance_codes' },
 ];
 
 describe('attendance routes', () => {
@@ -71,10 +74,36 @@ describe('door screen routes', () => {
     expect(res.headers['cache-control']).toContain('no-store');
   });
 
+  it('refuse a staff card from a tablet that is not paired, after checking the body', async () => {
+    const { app } = signedInApp(null);
+    const empty = await request(app).post('/api/v1/door/card-scan').set('origin', env.APP_URL).send({ code: '' });
+    expect(empty.status).toBe(400);
+    const res = await request(app).post('/api/v1/door/card-scan').set('origin', env.APP_URL).send({ code: 's1.A1-001.1.aaaaaaaaaaaaaaaaaaaaaa' });
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('screen_not_paired');
+  });
+
+  it('refuse a card scan from another site', async () => {
+    const { app } = signedInApp(null);
+    const res = await request(app).post('/api/v1/door/card-scan').set('origin', 'https://evil.example').send({ code: 'x' });
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe('bad_origin');
+  });
+
   it('refuse a malformed pairing token', async () => {
     const { app } = signedInApp(null);
     const res = await request(app).post('/api/v1/door/pair').set('origin', env.APP_URL).send({ token: 'short' });
     expect(res.status).toBe(400);
+  });
+});
+
+describe('attendance email routes', () => {
+  it('know only the two emails, and check the template before saving', async () => {
+    const { app } = signedInApp(['manage_attendance_codes']);
+    expect((await request(app).patch('/api/v1/attendance/emails/payslip').set('origin', env.APP_URL).send({ subject: 'Hello', body: 'Hello there' })).status).toBe(404);
+    const res = await request(app).patch('/api/v1/attendance/emails/check_in').set('origin', env.APP_URL).send({ enabled: true, subject: 'Two\nlines', body: 'short' });
+    expect(res.status).toBe(400);
+    expect(Object.keys(res.body.error.fields)).toEqual(expect.arrayContaining(['subject', 'body']));
   });
 });
 

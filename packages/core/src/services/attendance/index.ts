@@ -5,3 +5,4 @@ export * from './common';
 export * from './corrections';
 export * from './holidays';
 export * from './views';
+export * from './emails';

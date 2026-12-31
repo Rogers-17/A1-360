@@ -1,6 +1,11 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { Router, type Request, type Response } from 'express';
 import {
+  attendanceEmailInput,
+  cardScanInput,
   checkInInput,
+  emailKindParam,
   correctionInput,
   correctionListQuery,
   dayCorrectionInput,
@@ -24,6 +29,7 @@ import {
 import {
   addHoliday,
   approveCorrection,
+  cardScan,
   checkIn,
   codesOverview,
   createPrintedCode,
@@ -38,6 +44,7 @@ import {
   monthGrid,
   myAttendance,
   pairScreen,
+  photoFile,
   printSheet,
   registerCsv,
   rejectCorrection,
@@ -49,10 +56,13 @@ import {
   screenPairingLink,
   setLateReason,
   stopPrintedCode,
+  testEmail,
   unpairScreen,
+  updateAttendanceEmail,
   updateScreen,
 } from '@a1/core/services';
 import type { AppDeps } from '../deps';
+import { sendCheckInEmail } from '../lib/attendance-mail';
 import { longCookie, readCookie } from '../lib/cookies';
 import { notFound } from '../lib/http-error';
 import { actorOf, idParam, parseQuery } from '../lib/params';
@@ -97,6 +107,8 @@ export function attendanceRoutes(deps: AppDeps): Router {
       const device = { hash: deviceHash(req, res), userAgent: req.get('user-agent') ?? null };
       const result = await checkIn(deps.db, actorOf(req), input, device, { now: deps.now(), secret: deps.env.ATTENDANCE_QR_SECRET });
       res.status(result.repeated ? 200 : 201).json({ checkIn: result });
+      // After the answer: a slow mail server never holds up a check-in.
+      if (!result.repeated) void sendCheckInEmail(deps, result);
     },
   );
   router.patch('/attendance/scans/:id/late-reason', requirePermission('clock_in_out'), async (req, res) => {
@@ -212,6 +224,28 @@ export function attendanceRoutes(deps: AppDeps): Router {
     res.json({ ok: true });
   });
 
+  // Attendance emails (card on Check-in codes) ------------------------------------
+  const kindOf = (req: Request) => {
+    const kind = emailKindParam.safeParse(req.params.kind);
+    if (!kind.success) throw notFound();
+    return kind.data;
+  };
+  const testLimiter = createLimiter({ limit: 5, windowMs: 15 * 60_000, now: deps.now });
+  router.patch('/attendance/emails/:kind', codes, async (req, res) => {
+    res.json({ email: await updateAttendanceEmail(deps.db, actorOf(req), kindOf(req), parseBody(attendanceEmailInput, req.body)) });
+  });
+  router.post(
+    '/attendance/emails/:kind/test',
+    codes,
+    rateLimit([{ limiter: testLimiter, key: (req) => req.user?.id ?? null }], 'Too many test emails. Wait a few minutes.'),
+    async (req, res) => {
+      const draft = parseBody(attendanceEmailInput, req.body);
+      const message = await testEmail(deps.db, actorOf(req), kindOf(req), draft, deps.env.APP_URL, deps.now());
+      await deps.sendMail(message);
+      res.json({ sentTo: message.to });
+    },
+  );
+
   return router;
 }
 
@@ -223,12 +257,42 @@ export function attendanceRoutes(deps: AppDeps): Router {
 export function doorRoutes(deps: AppDeps): Router {
   const router = Router();
   const pairLimiter = createLimiter({ limit: 10, windowMs: 15 * 60_000, now: deps.now });
+  // A queue at the door is a scan every few seconds; this stops a script trying cards.
+  const cardLimiter = createLimiter({ limit: 40, windowMs: 60_000, now: deps.now });
+  const uploadsDir = path.resolve(deps.env.UPLOADS_DIR);
 
   router.post('/pair', rateLimit([{ limiter: pairLimiter, key: (req) => req.ip ?? 'unknown' }], 'Too many tries. Wait a few minutes.'), async (req, res) => {
     const { cookie } = await pairScreen(deps.db, parseBody(pairInput, req.body).token, deps.now(), requestMeta(req));
     res.cookie(DOOR_COOKIE, cookie, longCookie(deps.env.APP_URL, DOOR_PATH));
     res.json({ ok: true });
   });
+
+  /**
+   * A staff card read by this tablet (P3d Stage 5). The answer carries the
+   * person's photo, so whoever watches the door can see it is them; it is
+   * only ever sent for the card just scanned.
+   */
+  router.post(
+    '/card-scan',
+    rateLimit([{ limiter: cardLimiter, key: (req) => hashSecret(readCookie(req, DOOR_COOKIE) ?? req.ip ?? 'unknown') }], 'Too many scans in a minute. Wait a moment.'),
+    async (req, res) => {
+      const { code } = parseBody(cardScanInput, req.body);
+      const result = await cardScan(deps.db, readCookie(req, DOOR_COOKIE), code, { userAgent: req.get('user-agent') ?? null }, { now: deps.now(), secret: deps.env.ATTENDANCE_QR_SECRET });
+      let photo: string | null = null;
+      if (result.person && result.result !== 'refused') {
+        const found = await photoFile(deps.db, result.person.userId, uploadsDir);
+        if (found) photo = await readFile(found.file).then((b) => `data:image/jpeg;base64,${b.toString('base64')}`).catch(() => null);
+      }
+      res.set('Cache-Control', 'no-store');
+      if (result.result === 'in' || result.result === 'out') {
+        const { scanId, employeeId: _employeeId, ...shown } = result;
+        res.status(201).json({ scan: { ...shown, photo } });
+        void sendCheckInEmail(deps, { scanId, kind: result.result, late: result.late });
+        return;
+      }
+      res.json({ scan: { ...result, photo } });
+    },
+  );
 
   router.get('/code', async (req, res) => {
     res.set('Cache-Control', 'no-store');

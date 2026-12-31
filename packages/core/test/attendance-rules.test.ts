@@ -4,7 +4,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  attendanceEmailInput,
   atTime,
+  cardScanInput,
+  EMAIL_DEFAULTS,
+  renderTemplate,
   checkDoorCode,
   checkStaffMac,
   checkInUrl,
@@ -241,5 +245,28 @@ describe('input checks', () => {
     expect(screenInput.safeParse({ name: 'Front door', place: 'Head office', rotationSeconds: 20 }).success).toBe(true);
     expect(screenInput.safeParse({ name: 'Front door', place: 'Head office', rotationSeconds: 5 }).success).toBe(false);
     expect(printedCodeInput.safeParse({ place: 'Site office', validUntil: '2027-02-30' }).success).toBe(false);
+  });
+});
+
+describe('attendance email templates', () => {
+  it('fill in only the listed variables and send anything else as typed', () => {
+    const values = { name: '[Technician 3]', staff_id: 'A1-003', date: 'Monday 14 December 2026', time: '8:05 AM', status: 'On time' };
+    expect(renderTemplate('check_in', 'Hi {{name}} ({{staff_id}}) {{status}} {{salary}} {{ name }} {name}', values)).toBe('Hi [Technician 3] (A1-003) On time {{salary}} {{ name }} {name}');
+    // The absence email has no {{staff_id}}: it is a list.
+    expect(renderTemplate('absence', '{{name}} {{staff_id}}', values)).toBe('[Technician 3] {{staff_id}}');
+    expect(renderTemplate('check_in', EMAIL_DEFAULTS.check_in.subject, values)).toBe('Signed in Monday 14 December 2026 at 8:05 AM');
+  });
+
+  it('keep the subject on one line and the message within limits', () => {
+    expect(attendanceEmailInput.safeParse({ subject: 'Signed in', body: 'Hello {{name}}, welcome.' }).data).toMatchObject({ enabled: false });
+    const bad = attendanceEmailInput.safeParse({ subject: 'Two\nlines', body: 'x'.repeat(4001) });
+    expect(bad.success).toBe(false);
+    expect(bad.error?.issues.map((i) => i.path[0])).toEqual(expect.arrayContaining(['subject', 'body']));
+  });
+
+  it('take a door screen mode and camera, door code by default', () => {
+    expect(screenInput.parse({ name: 'Front door', place: 'Head office' })).toMatchObject({ mode: 'door_code', camera: 'front' });
+    expect(screenInput.safeParse({ name: 'Front door', place: 'Head office', mode: 'cards' }).success).toBe(false);
+    expect(cardScanInput.safeParse({ code: ' ' }).success).toBe(false);
   });
 });
