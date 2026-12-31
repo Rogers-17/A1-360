@@ -9,9 +9,9 @@ import { dayOf, minuteOfDay, weekdayOf } from './time';
  */
 
 export type ScanKindValue = 'in' | 'out';
-export type CorrectionTypeValue = 'add_in' | 'add_out' | 'change_time' | 'void_scan' | 'leave_paid' | 'leave_unpaid' | 'off_site' | 'excused';
-export type DayMark = 'leave_paid' | 'leave_unpaid' | 'off_site' | 'excused';
-export const DAY_MARKS: ReadonlyArray<DayMark> = ['leave_paid', 'leave_unpaid', 'off_site', 'excused'];
+export type CorrectionTypeValue = 'add_in' | 'add_out' | 'change_time' | 'void_scan' | 'half_day' | 'leave_paid' | 'leave_unpaid' | 'off_site' | 'excused';
+export type DayMark = 'half_day' | 'leave_paid' | 'leave_unpaid' | 'off_site' | 'excused';
+export const DAY_MARKS: ReadonlyArray<DayMark> = ['half_day', 'leave_paid', 'leave_unpaid', 'off_site', 'excused'];
 
 /** An accepted scan. */
 export type ScanFact = { id: number; kind: ScanKindValue; at: Date };
@@ -23,6 +23,7 @@ export type EffectiveEvent = { kind: ScanKindValue; at: Date; scanId: number | n
 export type DayStatus =
   | 'present'
   | 'late'
+  | 'half_day'
   | 'absent'
   | 'not_in_yet'
   | 'leave_paid'
@@ -40,6 +41,10 @@ export type DaySummary = {
   firstIn: string | null;
   lastOut: string | null;
   minutes: number;
+  /** The first check-in was late (also on a half day). */
+  late: boolean;
+  /** Checked out before the workday end, on a working day. */
+  leftEarly: boolean;
   /** Checked in and not out yet, today. */
   stillIn: boolean;
   /** An earlier day left without a check-out: needs a correction. */
@@ -55,6 +60,10 @@ export type DayContext = {
   restDays: number[] | null;
   holidays: ReadonlyMap<string, string>;
   lateness: LatenessPolicy;
+  /** "Left early" before this minute of the day; null when not judged. */
+  workdayEndMinutes: number | null;
+  /** Fewer minutes worked than this (after checking out) is a half day; null when off. */
+  halfDayMinutes: number | null;
   employedFrom: string;
   /** The last day employed, or null while employed. */
   employedUntil: string | null;
@@ -118,6 +127,8 @@ export function summariseDay(day: string, events: ReadonlyArray<EffectiveEvent>,
     firstIn: firstInEvent?.at.toISOString() ?? null,
     lastOut: lastOutEvent?.at.toISOString() ?? null,
     minutes,
+    late: false,
+    leftEarly: false,
     stillIn: open && day === ctx.today,
     noCheckOut: open && day < ctx.today,
     workedOnLeave: false,
@@ -128,9 +139,15 @@ export function summariseDay(day: string, events: ReadonlyArray<EffectiveEvent>,
   if (!employed) return { ...base, status: 'not_employed' };
   if (mark === 'leave_paid' || mark === 'leave_unpaid') return { ...base, status: mark, workedOnLeave: firstInEvent !== null };
   if (day > ctx.today) return { ...base, status: 'upcoming' };
+  const working = isWorkingDay(day, ctx);
+  const late = firstInEvent !== null && working && isLate(firstInEvent.at, ctx.lateness);
+  // Judged only once the day's last scan is a check-out: a forgotten check-out is never an early leave or a half day.
+  const checkedOut = lastOutEvent !== null && !open;
+  const leftEarly = checkedOut && working && ctx.workdayEndMinutes !== null && minuteOfDay(lastOutEvent.at) < ctx.workdayEndMinutes;
+  if (mark === 'half_day') return { ...base, status: 'half_day', late, leftEarly };
   if (firstInEvent) {
-    const late = isWorkingDay(day, ctx) && isLate(firstInEvent.at, ctx.lateness);
-    return { ...base, status: late ? 'late' : 'present' };
+    const short = checkedOut && working && ctx.halfDayMinutes !== null && minutes < ctx.halfDayMinutes;
+    return { ...base, status: short ? 'half_day' : late ? 'late' : 'present', late, leftEarly };
   }
   if (mark === 'off_site' || mark === 'excused') return { ...base, status: mark };
   if (ctx.holidays.has(day)) return { ...base, status: 'holiday' };
@@ -171,6 +188,7 @@ export const WORKED: ReadonlyArray<DayStatus> = ['present', 'late', 'off_site'];
 export const DAY_CODES: Record<DayStatus, string> = {
   present: 'P',
   late: 'P',
+  half_day: '½',
   off_site: 'O',
   absent: 'A',
   not_in_yet: '',
@@ -191,13 +209,22 @@ export type MonthTotals = {
   leaveUnpaid: number;
   workedOnLeave: number;
   minutes: number;
+  /** Also counted as 0.5 in `present` (pay rule pending the CEO's written approval). */
+  halfDays: number;
+  leftEarly: number;
 };
 
 export function monthTotals(days: ReadonlyArray<DaySummary>): MonthTotals {
-  const t: MonthTotals = { present: 0, absent: 0, late: 0, leavePaid: 0, leaveUnpaid: 0, workedOnLeave: 0, minutes: 0 };
+  const t: MonthTotals = { present: 0, absent: 0, late: 0, leavePaid: 0, leaveUnpaid: 0, workedOnLeave: 0, minutes: 0, halfDays: 0, leftEarly: 0 };
   for (const d of days) {
     if (WORKED.includes(d.status)) t.present++;
-    if (d.status === 'late') t.late++;
+    if (d.status === 'half_day') {
+      // Half a day present; the other half is not absent.
+      t.present += 0.5;
+      t.halfDays++;
+    }
+    if (d.late) t.late++;
+    if (d.leftEarly) t.leftEarly++;
     if (d.status === 'absent') t.absent++;
     if (d.status === 'leave_paid') t.leavePaid++;
     if (d.status === 'leave_unpaid') t.leaveUnpaid++;

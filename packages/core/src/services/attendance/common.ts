@@ -3,7 +3,7 @@ import { employeeTeamFilter, scopeWhere } from '../../auth/scope';
 import type { PermissionMap } from '../../auth/permissions';
 import { type CorrectionFact, type DayContext, type ScanFact } from '../../attendance/days';
 import { dayOf, nextDay, startOfDay } from '../../attendance/time';
-import { latenessPolicy, policySwitch, readPolicy, restDays, type LatenessPolicy } from '../../settings/policy';
+import { halfDayMinutes, latenessPolicy, policySwitch, readPolicy, restDays, workdayEndMinutes, type LatenessPolicy } from '../../settings/policy';
 
 export type AttendanceCode = 'view_attendance_records' | 'correct_attendance' | 'view_attendance_reports';
 
@@ -15,13 +15,29 @@ export type AttendancePolicy = {
   restDaysDraft: boolean;
   onePhone: boolean;
   absenceEmailAt: string | null;
+  workdayEndMinutes: number | null;
+  halfDayMinutes: number | null;
+  /** Either day rule is still the seeded draft. */
+  dayRulesDraft: boolean;
 };
 
 export async function attendancePolicy(db: PrismaClient): Promise<AttendancePolicy> {
   const rows = new Map(
     (
       await db.policySetting.findMany({
-        where: { key: { in: ['attendance_workday_start', 'attendance_late_after_minutes', 'leave_rest_days', 'attendance_one_phone', 'attendance_absence_email_at'] } },
+        where: {
+          key: {
+            in: [
+              'attendance_workday_start',
+              'attendance_late_after_minutes',
+              'leave_rest_days',
+              'attendance_one_phone',
+              'attendance_absence_email_at',
+              'attendance_workday_end',
+              'attendance_half_day_hours',
+            ],
+          },
+        },
         select: { key: true, value: true, isDraft: true },
       })
     ).map((r) => [r.key, r]),
@@ -34,6 +50,9 @@ export async function attendancePolicy(db: PrismaClient): Promise<AttendancePoli
     restDaysDraft: Boolean(rows.get('leave_rest_days')?.isDraft),
     onePhone: policySwitch('attendance_one_phone', rows.get('attendance_one_phone')?.value),
     absenceEmailAt: absence.ok && absence.value !== 'off' ? absence.value : null,
+    workdayEndMinutes: workdayEndMinutes(rows.get('attendance_workday_end')?.value),
+    halfDayMinutes: halfDayMinutes(rows.get('attendance_half_day_hours')?.value),
+    dayRulesDraft: Boolean(rows.get('attendance_workday_end')?.isDraft || rows.get('attendance_half_day_hours')?.isDraft),
   };
 }
 
@@ -82,6 +101,8 @@ export function contextFor(e: Pick<EmployeeFacts, 'startDate' | 'createdAt' | 'e
     restDays: policy.restDays,
     holidays,
     lateness: policy.lateness,
+    workdayEndMinutes: policy.workdayEndMinutes,
+    halfDayMinutes: policy.halfDayMinutes,
     employedFrom: dayOf(e.startDate ?? e.createdAt),
     employedUntil: e.endedAt ? dayOf(e.endedAt) : null,
   };

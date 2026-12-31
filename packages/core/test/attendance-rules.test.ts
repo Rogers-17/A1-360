@@ -36,6 +36,8 @@ const ctx = (over: Partial<DayContext> = {}): DayContext => ({
   restDays: [6],
   holidays: new Map(),
   lateness,
+  workdayEndMinutes: null,
+  halfDayMinutes: null,
   employedFrom: '2026-01-05',
   employedUntil: null,
   ...over,
@@ -120,6 +122,45 @@ describe('a day, worked out from scans and corrections', () => {
   it('does not judge lateness on a rest day', () => {
     const [sun] = summariseDays(['2026-12-13'], [scan(1, 'in', '2026-12-13', '11:00')], [], ctx({ restDays: [6] }));
     expect(sun!.status).toBe('present');
+  });
+});
+
+describe('half day and left early', () => {
+  const rules = ctx({ workdayEndMinutes: 17 * 60, halfDayMinutes: 4 * 60 });
+
+  it('makes a short day a half day only once the person has checked out', () => {
+    const short = [scan(1, 'in', '2026-12-14', '08:00'), scan(2, 'out', '2026-12-14', '11:59')];
+    const [checkedOut] = summariseDays(['2026-12-14'], short, [], rules);
+    expect(checkedOut).toMatchObject({ status: 'half_day', leftEarly: true, late: false });
+    const [forgot] = summariseDays(['2026-12-14'], [short[0]!], [], rules);
+    expect(forgot).toMatchObject({ status: 'present', noCheckOut: true, leftEarly: false });
+    const [fourHours] = summariseDays(['2026-12-14'], [short[0]!, scan(3, 'out', '2026-12-14', '12:00')], [], rules);
+    expect(fourHours!.status).toBe('present');
+  });
+
+  it('flags leaving before the workday end, to the minute', () => {
+    const at = (out: string) => summariseDays(['2026-12-14'], [scan(1, 'in', '2026-12-14', '08:20'), scan(2, 'out', '2026-12-14', out)], [], rules)[0]!;
+    expect(at('16:59')).toMatchObject({ status: 'late', late: true, leftEarly: true });
+    expect(at('17:00')).toMatchObject({ leftEarly: false });
+  });
+
+  it('judges neither when the rules are off, and never on a rest day', () => {
+    const short = [scan(1, 'in', '2026-12-14', '08:00'), scan(2, 'out', '2026-12-14', '09:00')];
+    expect(summariseDays(['2026-12-14'], short, [], ctx())[0]).toMatchObject({ status: 'present', leftEarly: false });
+    const sunday = [scan(1, 'in', '2026-12-13', '10:00'), scan(2, 'out', '2026-12-13', '11:00')];
+    expect(summariseDays(['2026-12-13'], sunday, [], rules)[0]).toMatchObject({ status: 'present', leftEarly: false });
+  });
+
+  it('lets a marked half day stand even without scans, and counts it as half a day present', () => {
+    const marked = [fix(1, { type: 'half_day', day: '2026-12-15', scanId: null, newTime: null })];
+    const days = summariseDays(
+      ['2026-12-14', '2026-12-15'],
+      [scan(1, 'in', '2026-12-14', '08:00'), scan(2, 'out', '2026-12-14', '10:00')],
+      marked,
+      rules,
+    );
+    expect(days.map((d) => d.status)).toEqual(['half_day', 'half_day']);
+    expect(monthTotals(days)).toMatchObject({ present: 1, halfDays: 2, absent: 0, leftEarly: 1 });
   });
 });
 

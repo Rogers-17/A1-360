@@ -587,6 +587,7 @@ enum CorrectionType {
   add_out
   change_time
   void_scan
+  half_day
   leave_paid
   leave_unpaid
   off_site

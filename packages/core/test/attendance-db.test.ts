@@ -8,7 +8,7 @@ import { execSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { doorToken, hashSecret, windowOf, correctionInput, MONTH_CSV_HEADER } from '../src/attendance';
+import { doorToken, hashSecret, windowOf, correctionInput, MONTH_CSV_HEADER, REGISTER_CSV_HEADER } from '../src/attendance';
 import { createPrisma, poolConfigFromUrl, type PrismaClient } from '../src/db';
 import {
   approveCorrection,
@@ -23,6 +23,7 @@ import {
   planAbsenceEmails,
   requestCorrection,
   requestPhoneMove,
+  registerCsv,
   rollCall,
 } from '../src/services';
 import { seedPermissionsAndRoles } from '../src/seed/roles';
@@ -109,12 +110,14 @@ describe.skipIf(!url)('attendance in the database', () => {
     await policy('leave_rest_days', '6');
     await policy('attendance_one_phone', 'off');
     await policy('attendance_absence_email_at', 'off');
+    await policy('attendance_workday_end', 'off');
+    await policy('attendance_half_day_hours', 'off');
   });
 
   afterAll(async () => {
     if (!db) return;
     await clean();
-    await db.policySetting.deleteMany({ where: { key: { in: ['attendance_one_phone', 'attendance_absence_email_at'] } } });
+    await db.policySetting.deleteMany({ where: { key: { in: ['attendance_one_phone', 'attendance_absence_email_at', 'attendance_workday_end', 'attendance_half_day_hours'] } } });
     await db.$disconnect();
   });
 
@@ -263,6 +266,33 @@ describe.skipIf(!url)('attendance in the database', () => {
     const [header, ...rows] = csv.trim().split('\r\n');
     expect(header).toBe(MONTH_CSV_HEADER.join(','));
     expect(rows.find((r) => r.includes('Eleven'))).toContain(`'=Field Ops`);
+  });
+
+  it('marks a half day through a correction, flags leaving early, and lists both in the daily register', async () => {
+    await policy('attendance_workday_end', '17:00');
+    await policy('attendance_half_day_hours', '4');
+    const hr = await person('[HR 6]', ['hr']);
+    const boss = await person('[Supervisor 4]', ['supervisor']);
+    const w = await person('[Technician 13]', ['technician'], { supervisorId: boss.employeeId });
+    const screen = await pairedScreen();
+    const morning = at(MON, '07:58');
+    await scanAs(w.id, code(screen.id, morning), morning);
+    const early = at(MON, '16:30');
+    await scanAs(w.id, code(screen.id, early), early);
+    const tueNow = at('2026-12-15', '12:00');
+    const asked = await requestCorrection(db, { userId: w.id }, correctionInput.parse({ day: '2026-12-15', type: 'half_day', reasonCode: 'half_day_agreed' }), tueNow);
+    await approveCorrection(db, await actor(boss.id), asked.id, tueNow);
+
+    const mine = await myAttendance(db, w.id, '2026-12', at('2026-12-16', '09:00'));
+    expect(mine.days.find((d) => d.day === MON)).toMatchObject({ status: 'present', leftEarly: true });
+    expect(mine.days.find((d) => d.day === '2026-12-15')!.status).toBe('half_day');
+    expect(mine.totals).toMatchObject({ halfDays: 1, leftEarly: 1 });
+
+    const { csv } = await registerCsv(db, await actor(hr.id), '2026-12', at('2026-12-16', '09:00'));
+    const [header, ...rows] = csv.trim().split('\r\n');
+    expect(header).toBe(REGISTER_CSV_HEADER.join(','));
+    expect(rows.find((r) => r.includes('[Technician 13]') && r.includes(MON))).toContain('present,07:58,16:30,8.53,no,yes,no,0');
+    expect(rows.find((r) => r.includes('[Technician 13]') && r.includes('2026-12-15'))).toContain('half_day');
   });
 
   it('plans the absence email once a day, only when switched on and after its time', async () => {

@@ -17,6 +17,22 @@ export const MONTH_CSV_HEADER = [
   'corrections',
 ] as const;
 
+/** The daily register: one row per person per day, with times (HR's own export; not Palm Nova's contract). */
+export const REGISTER_CSV_HEADER = [
+  'staff_id',
+  'name',
+  'department',
+  'date',
+  'status',
+  'first_in',
+  'last_out',
+  'hours',
+  'late',
+  'left_early',
+  'half_day',
+  'corrections',
+] as const;
+
 /**
  * One cell. Quoted when it holds a comma, quote or line break; a leading
  * = + - @ (or tab / carriage return) gets an apostrophe so a spreadsheet

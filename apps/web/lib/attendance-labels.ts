@@ -6,6 +6,7 @@ import { TIME_ZONE } from './format';
 export const STATUS: Record<DayStatus, { label: string; tone: '' | 'ok' | 'warn' | 'bad' | 'info'; cell: string }> = {
   present: { label: 'Present', tone: 'ok', cell: 'd-present' },
   late: { label: 'Late', tone: 'warn', cell: 'd-late' },
+  half_day: { label: 'Half day', tone: 'warn', cell: 'd-half' },
   off_site: { label: 'Off-site', tone: 'ok', cell: 'd-present' },
   absent: { label: 'Absent', tone: 'bad', cell: 'd-absent' },
   not_in_yet: { label: 'Not in yet', tone: 'bad', cell: '' },
@@ -41,6 +42,16 @@ export function ruleLine(rules: Pick<RuleNote, 'lateness' | 'latenessDraft'>): s
   const start = `${String(Math.floor(l.startMinutes / 60)).padStart(2, '0')}:${String(l.startMinutes % 60).padStart(2, '0')}`;
   return `Work starts ${start} · late after ${l.lateFrom}${rules.latenessDraft ? ' (draft, needs the CEO’s written OK)' : ''}`;
 }
+
+/** "Work ends 17:00 · half day under 4 h (draft)", or null when neither rule is on. */
+export function dayRulesLine(rules: Pick<RuleNote, 'workdayEnd' | 'halfDayHours' | 'dayRulesDraft'>): string | null {
+  const parts = [rules.workdayEnd ? `left early before ${rules.workdayEnd}` : null, rules.halfDayHours ? `half day under ${rules.halfDayHours} h` : null].filter(Boolean);
+  if (parts.length === 0) return null;
+  return `${parts.join(' · ')}${rules.dayRulesDraft ? ' (draft, needs the CEO’s written OK)' : ''}`;
+}
+
+/** Every attendance rule in force, on one line. */
+export const rulesSummary = (rules: RuleNote) => [ruleLine(rules), dayRulesLine(rules)].filter(Boolean).join(' · ');
 
 export const monthLabel = (month: string) =>
   new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));

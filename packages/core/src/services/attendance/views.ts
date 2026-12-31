@@ -1,9 +1,9 @@
 import type { Prisma, PrismaClient } from '../../generated/prisma/client';
 import type { PermissionMap } from '../../auth/permissions';
 import { can } from '../../auth/permissions';
-import { MONTH_CSV_HEADER, csvLine, splitName } from '../../attendance/csv';
+import { MONTH_CSV_HEADER, REGISTER_CSV_HEADER, csvLine, splitName } from '../../attendance/csv';
 import { DAY_CODES, effectiveEvents, isCheckedIn, monthTotals, summariseDays, type DayStatus, type DaySummary, type MonthTotals } from '../../attendance/days';
-import { dayOf, daysOfMonth, monthOf, nextDay, startOfDay } from '../../attendance/time';
+import { dayOf, daysOfMonth, monthOf, nextDay, startOfDay, timeOfDay } from '../../attendance/time';
 import type { LatenessPolicy } from '../../settings/policy';
 import { notFound, RuleError } from '../errors';
 import {
@@ -23,7 +23,17 @@ import { correctionsOf, type CorrectionView } from './corrections';
 
 type Viewer = { userId: string; permissions: PermissionMap };
 
-export type RuleNote = { lateness: LatenessPolicy; latenessDraft: boolean; restDays: number[] | null; restDaysDraft: boolean };
+export type RuleNote = {
+  lateness: LatenessPolicy;
+  latenessDraft: boolean;
+  restDays: number[] | null;
+  restDaysDraft: boolean;
+  /** "17:00", or null when "Left early" is not judged. */
+  workdayEnd: string | null;
+  /** Hours under which a day is a half day, or null when off. */
+  halfDayHours: number | null;
+  dayRulesDraft: boolean;
+};
 
 export type ScanView = {
   id: number;
@@ -58,6 +68,9 @@ const rulesOf = (p: Awaited<ReturnType<typeof attendancePolicy>>): RuleNote => (
   latenessDraft: p.latenessDraft,
   restDays: p.restDays,
   restDaysDraft: p.restDaysDraft,
+  workdayEnd: p.workdayEndMinutes === null ? null : `${String(Math.floor(p.workdayEndMinutes / 60)).padStart(2, '0')}:${String(p.workdayEndMinutes % 60).padStart(2, '0')}`,
+  halfDayHours: p.halfDayMinutes === null ? null : p.halfDayMinutes / 60,
+  dayRulesDraft: p.dayRulesDraft,
 });
 
 /** The month asked for, or this month; never later than this month. */
@@ -176,6 +189,8 @@ export type RollCallRow = {
   firstIn: string | null;
   lastOut: string | null;
   stillIn: boolean;
+  late: boolean;
+  leftEarly: boolean;
   method: string | null;
 };
 
@@ -188,7 +203,7 @@ export type RollCall = {
 };
 
 const GROUP: Record<'in' | 'late' | 'absent' | 'leave' | 'out', DayStatus[]> = {
-  in: ['present', 'late', 'off_site'],
+  in: ['present', 'late', 'half_day', 'off_site'],
   late: ['late'],
   absent: ['absent', 'not_in_yet'],
   leave: ['leave_paid', 'leave_unpaid', 'excused'],
@@ -239,6 +254,8 @@ export async function rollCall(
       firstIn: d!.firstIn,
       lastOut: d!.lastOut,
       stillIn: d!.stillIn,
+      late: d!.late,
+      leftEarly: d!.leftEarly,
       method: firstMethods.get(p.id) ?? null,
     };
   });
@@ -246,13 +263,13 @@ export async function rollCall(
   const counts = {
     total: counted.length,
     in: counted.filter((r) => GROUP.in.includes(r.status)).length,
-    late: counted.filter((r) => r.status === 'late').length,
+    late: counted.filter((r) => r.late).length,
     absent: counted.filter((r) => GROUP.absent.includes(r.status)).length,
     leave: counted.filter((r) => GROUP.leave.includes(r.status)).length,
     out: counted.filter((r) => GROUP.out.includes(r.status)).length,
   };
   // Absent first, then late, then the rest (Palm Nova's order, which puts who needs a call on top).
-  const order: DayStatus[] = ['absent', 'not_in_yet', 'late', 'present', 'off_site', 'leave_paid', 'leave_unpaid', 'excused', 'holiday', 'rest'];
+  const order: DayStatus[] = ['absent', 'not_in_yet', 'late', 'half_day', 'present', 'off_site', 'leave_paid', 'leave_unpaid', 'excused', 'holiday', 'rest'];
   const rows = counted
     .filter((r) => !query.status || GROUP[query.status].includes(r.status))
     .sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || a.name.localeCompare(b.name));
@@ -266,6 +283,9 @@ export type MonthGridRow = {
   department: string | null;
   codes: string[];
   late: boolean[];
+  leftEarly: boolean[];
+  /** "08:05–16:20" per day, or null when there was no check-in. */
+  times: (string | null)[];
   totals: MonthTotals;
   corrections: number;
 };
@@ -306,7 +326,9 @@ export async function monthGrid(db: PrismaClient, viewer: Viewer, query: { month
       staffId: p.staffId,
       department: p.department?.name ?? null,
       codes: summaries.map((d) => DAY_CODES[d.status]),
-      late: summaries.map((d) => d.status === 'late'),
+      late: summaries.map((d) => d.late),
+      leftEarly: summaries.map((d) => d.leftEarly),
+      times: summaries.map((d) => (d.firstIn ? `${timeOfDay(new Date(d.firstIn))}–${d.lastOut && !d.stillIn ? timeOfDay(new Date(d.lastOut)) : '…'}` : null)),
       totals: monthTotals(summaries),
       corrections,
     })),
@@ -340,6 +362,38 @@ export async function monthCsv(db: PrismaClient, viewer: Viewer, month: string |
         corrections,
       ]),
     );
+  }
+  return { month: m, csv: `${lines.join('\r\n')}\r\n` };
+}
+
+/** The daily register CSV: every person, every day of the month up to today, with sign-in and sign-out times. */
+export async function registerCsv(db: PrismaClient, viewer: Viewer, month: string | undefined, now: Date): Promise<{ month: string; csv: string }> {
+  if (!can(viewer.permissions, 'view_attendance_reports')) throw notFound();
+  const today = dayOf(now);
+  const m = monthOrNow(month, today);
+  const { rows } = await monthRows(db, viewer, 'view_attendance_reports', m, today);
+  const lines = [csvLine(REGISTER_CSV_HEADER)];
+  const yesNo = (v: boolean) => (v ? 'yes' : 'no');
+  for (const { person: p, summaries } of [...rows].sort((a, b) => a.person.staffId.localeCompare(b.person.staffId))) {
+    for (const d of summaries) {
+      if (d.status === 'upcoming' || d.status === 'not_employed') continue;
+      lines.push(
+        csvLine([
+          p.staffId,
+          p.user.name,
+          p.department?.name ?? '',
+          d.day,
+          d.status,
+          d.firstIn ? timeOfDay(new Date(d.firstIn)) : '',
+          d.lastOut && !d.stillIn ? timeOfDay(new Date(d.lastOut)) : '',
+          (d.minutes / 60).toFixed(2),
+          yesNo(d.late),
+          yesNo(d.leftEarly),
+          yesNo(d.status === 'half_day'),
+          d.corrections,
+        ]),
+      );
+    }
   }
   return { month: m, csv: `${lines.join('\r\n')}\r\n` };
 }
