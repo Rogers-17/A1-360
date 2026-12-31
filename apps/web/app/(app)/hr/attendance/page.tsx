@@ -1,10 +1,12 @@
 import Link from 'next/link';
-import { MONTH_CSV_HEADER, REGISTER_CSV_HEADER, type DayStatus } from '@a1/core/attendance';
+import { isDay, MONTH_CSV_HEADER, REGISTER_CSV_HEADER, type DayStatus } from '@a1/core/attendance';
 import { can } from '@a1/core/auth';
 import type { CorrectionView, HolidayView, MonthGrid, RollCall } from '@a1/core/services';
 import { CorrectionQueue } from '@/components/attendance/CorrectionQueue';
 import { ExportMonth } from '@/components/attendance/ExportMonth';
 import { HolidayList } from '@/components/attendance/HolidayList';
+import { RecordDay } from '@/components/attendance/RecordDay';
+import { RollCallDay } from '@/components/attendance/RollCallDay';
 import { StatusBadge } from '@/components/attendance/StatusChip';
 import { LoadError } from '@/components/settings/LoadError';
 import { ForbiddenView } from '@/components/ui/ForbiddenView';
@@ -48,6 +50,9 @@ function whereOf(r: Row): string {
 const badgeStatus = (r: Row): DayStatus => (r.late && r.status === 'present' ? 'late' : r.status);
 const recordHref = (r: Row, day: string) => `/hr/employees/${r.employeeId}?tab=attendance&month=${day.slice(0, 7)}&day=${day}`;
 
+/** What HR can do to a person's day from the roll-call: sign in, sign out, or change the times. */
+const recordMode = (r: Row): 'in' | 'out' | 'edit' => (!r.firstIn ? 'in' : r.stillIn ? 'out' : 'edit');
+
 /** HR → Attendance (canvas Attendance): one page with the roll-call, the month by person, clock corrections and holidays. */
 export default async function AttendancePage({ searchParams }: PageProps<'/hr/attendance'>) {
   const me = await getMe();
@@ -59,9 +64,12 @@ export default async function AttendancePage({ searchParams }: PageProps<'/hr/at
   const sp = await searchParams;
   const today = todayInMonrovia();
   const month = today.slice(0, 7);
+  // The roll-call's day: today unless another past day is chosen.
+  const asked = firstParam(sp.date);
+  const date = isDay(asked) && asked < today ? asked : today;
 
   const [roll, grid, waiting, decided] = await Promise.all([
-    canView ? apiGet<RollCall>('/api/v1/attendance/today') : null,
+    canView ? apiGet<RollCall>(`/api/v1/attendance/today${date === today ? '' : `?date=${date}`}`) : null,
     canView ? apiGet<MonthGrid>(`/api/v1/attendance/month?month=${month}`) : null,
     canCorrect ? apiGet<{ corrections: CorrectionView[] }>('/api/v1/attendance/corrections?status=requested') : null,
     canCorrect ? apiGet<{ corrections: CorrectionView[] }>('/api/v1/attendance/corrections?status=approved') : null,
@@ -97,7 +105,7 @@ export default async function AttendancePage({ searchParams }: PageProps<'/hr/at
         </div>
       )}
 
-      {roll && (roll.ok ? <RollCallSection data={roll.data} sp={sp} waiting={canCorrect ? open : null} /> : <LoadError status={roll.status} body={roll.body} />)}
+      {roll && (roll.ok ? <RollCallSection data={roll.data} sp={sp} today={today} waiting={canCorrect ? open : null} canCorrect={canCorrect} meId={me.id} /> : <LoadError status={roll.status} body={roll.body} />)}
       {grid && (grid.ok ? <MonthSection data={grid.data} today={today} /> : <LoadError status={grid.status} body={grid.body} />)}
 
       {canCorrect && (
@@ -130,20 +138,23 @@ export default async function AttendancePage({ searchParams }: PageProps<'/hr/at
   );
 }
 
-function RollCallSection({ data, sp, waiting }: { data: RollCall; sp: Sp; waiting: CorrectionView[] | null }) {
+function RollCallSection({ data, sp, today, waiting, canCorrect, meId }: { data: RollCall; sp: Sp; today: string; waiting: CorrectionView[] | null; canCorrect: boolean; meId: string }) {
   const c = data.counts;
+  const date = data.isToday ? '' : data.date;
+  // HR can sign people in or out by hand, never themselves (the API checks the same, with the team scope).
+  const canRecord = (r: Row) => canCorrect && r.userId !== meId;
   const departments = [...new Set(data.rows.map((r) => r.department).filter((d): d is string => Boolean(d)))].sort((a, b) => a.localeCompare(b));
   const dept = departments.includes(firstParam(sp.dept)) ? firstParam(sp.dept) : '';
   const status = (STATUS_CHIPS.find((s) => s.key === firstParam(sp.status))?.key ?? '') as StatusKey;
   const rows = data.rows.filter((r) => (!dept || r.department === dept) && (!status || MATCH[status](r)));
-  const href = (next: { dept?: string; status?: string }) => `/hr/attendance${queryString({ dept, status, ...next })}`;
+  const href = (next: { dept?: string; status?: string }) => `/hr/attendance${queryString({ date, dept, status, ...next })}`;
   const oldest = waiting?.[0];
 
   return (
     <>
       <div className="grid-kpi">
         <div className="card kpi">
-          <span className="t-label">Present today</span>
+          <span className="t-label">{data.isToday ? 'Present today' : 'Present'}</span>
           <span className="t-num">{c.in}</span>
           {c.late > 0 && <span className="t-xs font-semibold text-warning">{c.late} of them late</span>}
         </div>
@@ -173,6 +184,7 @@ function RollCallSection({ data, sp, waiting }: { data: RollCall; sp: Sp; waitin
           <span className="t-xs muted">Updated {clock12(new Date().toISOString())}</span>
         </div>
         <div className="toolbar">
+          <RollCallDay date={data.date} today={today} query={queryString({ dept, status }).replace(/^\?/, '')} />
           {departments.length > 1 && (
             <div className="segwrap">
               <div className="seg" role="group" aria-label="Department">
@@ -200,9 +212,9 @@ function RollCallSection({ data, sp, waiting }: { data: RollCall; sp: Sp; waitin
               <Icon name="check" className="ico ico-lg" />
             </span>
             <h3 className="t-h3">No one in this view</h3>
-            <p className="t-sm muted m-0">{data.rows.length === 0 ? 'Nobody is on the register in your view.' : 'Nobody matches that department and status today.'}</p>
+            <p className="t-sm muted m-0">{data.rows.length === 0 ? 'Nobody is on the register in your view.' : `Nobody matches that department and status ${data.isToday ? 'today' : 'on this day'}.`}</p>
             {(dept || status) && (
-              <Link href="/hr/attendance" className="btn btn-outline btn-sm" scroll={false}>
+              <Link href={href({ dept: '', status: '' })} className="btn btn-outline btn-sm" scroll={false}>
                 Show everyone
               </Link>
             )}
@@ -219,6 +231,11 @@ function RollCallSection({ data, sp, waiting }: { data: RollCall; sp: Sp; waitin
                     <th scope="col">Last out</th>
                     <th scope="col">Where</th>
                     <th scope="col">Status</th>
+                    {canCorrect && (
+                      <th scope="col">
+                        <span className="sr-only">Sign in or out by hand</span>
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -237,6 +254,11 @@ function RollCallSection({ data, sp, waiting }: { data: RollCall; sp: Sp; waitin
                           {r.leftEarly && <span className="badge b-warning">Left early</span>}
                         </span>
                       </td>
+                      {canCorrect && (
+                        <td className="text-right">
+                          {canRecord(r) && <RecordDay employeeId={r.employeeId} name={r.name} day={data.date} isToday={data.isToday} firstIn={r.firstIn} lastOut={r.stillIn ? null : r.lastOut} mode={recordMode(r)} />}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -244,20 +266,29 @@ function RollCallSection({ data, sp, waiting }: { data: RollCall; sp: Sp; waitin
             </div>
             <div className="rcards">
               {rows.map((r) => (
-                <Link key={r.employeeId} href={recordHref(r, data.date)} className="rcard rcard-col">
+                <div key={r.employeeId} className="rcard rcard-col">
                   <span className="flex justify-between gap-2">
-                    <span className="t-body font-semibold">{r.name}</span>
+                    <Link href={recordHref(r, data.date)} className="t-body font-semibold">
+                      {r.name}
+                    </Link>
                     <StatusBadge status={badgeStatus(r)} />
                   </span>
-                  <span className="t-sm muted">{[r.department, r.firstIn ? `in ${clock12(r.firstIn)}` : null, whereOf(r)].filter(Boolean).join(' · ')}</span>
-                </Link>
+                  <span className="t-sm muted">
+                    {[r.department, r.firstIn ? `in ${clock12(r.firstIn)}` : null, r.lastOut && !r.stillIn ? `out ${clock12(r.lastOut)}` : null, whereOf(r)].filter(Boolean).join(' · ')}
+                  </span>
+                  {canRecord(r) && (
+                    <span>
+                      <RecordDay employeeId={r.employeeId} name={r.name} day={data.date} isToday={data.isToday} firstIn={r.firstIn} lastOut={r.stillIn ? null : r.lastOut} mode={recordMode(r)} />
+                    </span>
+                  )}
+                </div>
               ))}
             </div>
           </>
         )}
         <div className="pager">
           <span>
-            {rows.length} shown · {c.total - c.out} expected today
+            {rows.length} shown · {c.total - c.out} expected {data.isToday ? 'today' : 'that day'}
           </span>
         </div>
       </section>
