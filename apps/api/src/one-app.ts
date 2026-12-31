@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,6 +49,10 @@ async function setUpDatabase(db: PrismaClient): Promise<void> {
   const cli = path.join(repoRoot, 'node_modules/prisma/build/index.js');
   if (!existsSync(cli)) throw new Error('The Prisma CLI is missing from node_modules: run npm install, then build again.');
   console.log('[app] applying database migrations');
-  execFileSync(process.execPath, [cli, 'migrate', 'deploy'], { cwd: path.join(repoRoot, 'packages/core'), stdio: 'inherit' });
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(process.execPath, [cli, 'migrate', 'deploy'], { cwd: path.join(repoRoot, 'packages/core'), stdio: 'inherit' });
+    child.on('error', reject);
+    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`prisma migrate deploy failed (exit ${code})`))));
+  });
   await runSeed(db, process.env);
 }
