@@ -2,7 +2,7 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import type { PrismaClient } from '@a1/core/db';
 import { parseEnv } from '@a1/core/env';
-import { createApp } from '../src/app';
+import { createApp, type AppOptions } from '../src/app';
 import type { Auth } from '../src/auth';
 import type { AppDeps } from '../src/deps';
 import { secretMatches } from '../src/routes/cron';
@@ -16,7 +16,7 @@ const env = parseEnv({
 });
 
 /** An app with no database: just enough fakes for the routes under test. */
-function testApp(options: { dbUp?: boolean } = {}) {
+function testApp(options: { dbUp?: boolean; web?: AppOptions['web'] } = {}) {
   const db = {
     $queryRaw: async () => {
       if (options.dbUp === false) throw new Error('down');
@@ -25,7 +25,7 @@ function testApp(options: { dbUp?: boolean } = {}) {
   } as unknown as PrismaClient;
   const auth = { api: { getSession: async () => null }, handler: async () => new Response(null, { status: 404 }) } as unknown as Auth;
   const deps: AppDeps = { env, db, auth, sendMail: async () => {}, now: () => new Date('2026-12-30T08:00:00Z') };
-  return createApp(deps);
+  return createApp(deps, { web: options.web });
 }
 
 describe('GET /api/cron/health', () => {
@@ -91,5 +91,33 @@ describe('API basics', () => {
     const res = await request(testApp()).get('/api/v1/nothing-here');
     expect(res.status).toBe(404);
     expect(res.body).toEqual({ error: { code: 'not_found', message: 'Not found.' } });
+  });
+});
+
+describe('one app on one address', () => {
+  const web: AppOptions['web'] = (req, res) => {
+    res.setHeader('content-type', 'text/html');
+    res.end(`page ${req.url}`);
+  };
+
+  it('sends every page to the web app, untouched by the API', async () => {
+    const res = await request(testApp({ web })).get('/hr/attendance?date=2026-12-30');
+    expect(res.status).toBe(200);
+    expect(res.text).toBe('page /hr/attendance?date=2026-12-30');
+    expect(res.headers['content-security-policy']).toBeUndefined();
+  });
+
+  it('keeps /api/ with the API, including its JSON 404', async () => {
+    const health = await request(testApp({ web })).get('/api/v1/health');
+    expect(health.body).toEqual({ ok: true });
+    const missing = await request(testApp({ web })).get('/api/v1/nothing-here');
+    expect(missing.status).toBe(404);
+    expect(missing.body.error.code).toBe('not_found');
+    expect((await request(testApp({ web })).get('/api')).status).toBe(404);
+  });
+
+  it('treats a page that only starts with "api" as a page', async () => {
+    const res = await request(testApp({ web })).get('/apis');
+    expect(res.text).toBe('page /apis');
   });
 });

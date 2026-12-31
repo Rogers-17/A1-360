@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import { toNodeHandler } from 'better-auth/node';
@@ -16,14 +17,25 @@ import { profileRoutes } from './routes/profile';
 import { settingsRoutes } from './routes/settings';
 import { usersRoutes } from './routes/users';
 
-export function createApp(deps: AppDeps): Express {
+export type AppOptions = {
+  /** One-app hosting (one-app.ts): renders every path outside /api/. */
+  web?: (req: IncomingMessage, res: ServerResponse) => void;
+};
+
+export function createApp(deps: AppDeps, options: AppOptions = {}): Express {
   const app = express();
   // requirePermission reads these to write access.refused audit entries.
   app.locals.deps = deps;
   app.disable('x-powered-by');
-  // Requests reach us through the Next.js rewrite and Hostinger's proxy.
+  // Requests reach us through Hostinger's proxy, and the Next.js rewrite when the apps run apart.
   // TRUST_PROXY says which of them may report the client IP (audit log only).
   app.set('trust proxy', deps.env.TRUST_PROXY);
+
+  // One app on one address: pages go to Next.js before helmet, whose headers
+  // are for the API's JSON answers. Anything under /api/ stays with Express.
+  const web = options.web;
+  if (web) app.use((req, res, next) => (req.path === '/api' || req.path.startsWith('/api/') ? next() : web(req, res)));
+
   app.use(helmet());
 
   // Better Auth's own endpoints: only an allow-list is reachable from the

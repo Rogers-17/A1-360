@@ -17,6 +17,7 @@
     "build:web": "npm run db:generate && npm run build -w @a1/web",
     "start:api": "npm run start -w @a1/api",
     "start:web": "npm run start -w @a1/web",
+    "start:app": "npm run start:app -w @a1/api",
     "package": "node scripts/package.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",

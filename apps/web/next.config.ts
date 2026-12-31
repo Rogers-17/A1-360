@@ -2,7 +2,8 @@ import type { NextConfig } from 'next';
 
 // Where the Express API listens, seen from this server. Read at build time
 // for the rewrite below, so set it before `npm run build` (see
-// docs/deploy-hostinger.md).
+// docs/deploy-hostinger.md). In one-app hosting (`npm run start:app`) Express
+// answers /api/* itself and this rewrite is never reached.
 const apiUrl = process.env.API_INTERNAL_URL ?? 'http://127.0.0.1:4360';
 
 const nextConfig: NextConfig = {
