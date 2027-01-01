@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CheckInResult, MyAttendance, RuleNote } from '@a1/core/services';
 import { Avatar } from '@/components/ui/Avatar';
@@ -254,17 +253,6 @@ export function CheckIn({ code, person, today: initialToday, rules }: Props) {
           </>
         )}
       </div>
-
-      <nav className="ci-tabbar" aria-label="App">
-        <Link href="/check-in" aria-current="page">
-          <Icon name="scan" />
-          Check in
-        </Link>
-        <Link href="/attendance">
-          <Icon name="me" />
-          Me
-        </Link>
-      </nav>
 
       {toast && <Toast title={toast.title} message={toast.message} onClose={closeToast} />}
     </div>

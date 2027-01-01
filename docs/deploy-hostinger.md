@@ -73,11 +73,11 @@ There is no start command: Hostinger starts the app by running the entry file wi
 | `TRUST_PROXY` | `true` (so the audit log shows staff IPs, not Hostinger's proxy) |
 | `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_PASSWORD` | the first Admin (see step 5) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | the A-1 mailbox SMTP details, when ready |
-| `UPLOADS_DIR` | an absolute folder **outside** the app folder, e.g. `/home/USER/a1360-uploads` (see below) |
+| `UPLOADS_DIR` | an absolute folder in your home folder, **outside** the app folder: `/home/<account>/a1360-uploads` (see below) |
 
-Hostinger gives the app its port in `PORT`; the app uses it automatically. `API_INTERNAL_URL` isn't needed: the pages reach the API inside the same process.
+Hostinger runs the app behind its LiteSpeed web server, which starts the app on the first visit and stops it after a few idle minutes; there is no port to set. `API_INTERNAL_URL` isn't needed: the pages reach the API at `APP_URL`, so `APP_URL` must be the address staff actually open (the temporary `…hostingersite.com` address while that is in use, then `https://360.a1lib.com`).
 
-**Staff photos (`UPLOADS_DIR`).** Profile photos are saved on the Hostinger disk and are only sent to signed-in staff. Each deploy replaces the app folder, so the photos must live elsewhere: create the folder once over SSH (`mkdir -p ~/a1360-uploads && chmod 700 ~/a1360-uploads`), then put its full path (`echo ~/a1360-uploads` shows it) in `UPLOADS_DIR`. Include that folder in your backups. Photos are resized with `sharp`; Hostinger's `npm install` fetches the Linux build of it automatically.
+**Staff photos (`UPLOADS_DIR`).** Profile photos are saved on the Hostinger disk and are only sent to signed-in staff. Each deploy replaces the app folder, so the photos must live elsewhere. Set `UPLOADS_DIR` to a folder in your home folder: `/home/<account>/a1360-uploads`, where `<account>` is the `u…` name in your File Manager path (and in the runtime log's `/home/…/domains/…` paths). The app creates the folder on the first upload. A path at the top of the disk, such as `/a1360-uploads`, fails with "permission denied". Include that folder in your backups. Photos are resized with `sharp`; Hostinger's `npm install` fetches the Linux build of it automatically.
 
 **Moving from the two-app setup.** If `api.a1lib.com` and `360.a1lib.com` were set up as two apps before: copy the API app's environment variables into the `360.a1lib.com` app, change its build and start commands as above, rebuild, change both cron jobs to the new address (step 6), and check step 7. Only then remove the old API app. Removing or repointing the `api.a1lib.com` subdomain is a DNS change: it needs approval and is done by whoever holds that access.
 

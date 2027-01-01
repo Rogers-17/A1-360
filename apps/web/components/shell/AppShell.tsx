@@ -3,7 +3,7 @@
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ResolvedNavModule } from '@a1/core/auth';
-import { Icon } from '@/components/ui/Icon';
+import { PhoneTabBar } from './PhoneTabBar';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 
@@ -18,9 +18,11 @@ export type ShellUser = { id: string; name: string; roleLabel: string; photoUpda
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
- * Fixed sidebar + top bar; only the page area scrolls. Under 768 px the
- * sidebar becomes a drawer opened from the menu button: focus moves into it,
- * Tab stays inside, and Escape or closing returns focus to the menu button.
+ * Fixed sidebar + top bar; only the page area scrolls. Under 768 px the app
+ * looks like a phone app: a bottom tab bar, and the sidebar becomes a drawer
+ * that slides in from the tab bar's Menu button. Focus moves into the drawer,
+ * Tab stays inside, and Escape or closing returns focus to the Menu button.
+ * The closed drawer stays in the page (for the slide) but is inert.
  */
 export function AppShell({ modules, user, children }: Props) {
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -64,28 +66,26 @@ export function AppShell({ modules, user, children }: Props) {
         <Sidebar modules={modules} roleLabel={user.roleLabel} />
       </div>
 
-      {drawerOpen && (
-        <div ref={drawerRef} className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true" aria-label="Main menu">
-          <button type="button" tabIndex={-1} className="absolute inset-0 bg-[rgba(16,24,40,.45)]" aria-label="Close menu" onClick={() => setDrawerOpen(false)} />
-          <div className="relative flex h-full w-75 max-w-[calc(100vw-60px)]">
-            <Sidebar modules={modules} roleLabel={user.roleLabel} inDrawer onNavigate={() => setDrawerOpen(false)} />
-            <button
-              type="button"
-              className="btn btn-icon btn-ghost absolute top-3 -right-13 size-11 rounded-full bg-white text-ink shadow-(--shadow-md)"
-              aria-label="Close menu"
-              onClick={() => setDrawerOpen(false)}
-            >
-              <Icon name="close" className="ico ico-lg" />
-            </button>
-          </div>
+      <div
+        ref={drawerRef}
+        className={`nav-drawer md:hidden${drawerOpen ? ' is-open' : ''}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Main menu"
+        inert={!drawerOpen}
+      >
+        <button type="button" tabIndex={-1} className="nav-drawer-scrim" aria-label="Close menu" onClick={() => setDrawerOpen(false)} />
+        <div className="nav-drawer-panel">
+          <Sidebar modules={modules} roleLabel={user.roleLabel} inDrawer onNavigate={() => setDrawerOpen(false)} onClose={() => setDrawerOpen(false)} />
         </div>
-      )}
+      </div>
 
       <div className="app-main">
-        <TopBar modules={modules} pathname={pathname} user={user} menuButtonRef={menuButtonRef} onOpenMenu={() => setDrawerOpen(true)} />
+        <TopBar modules={modules} pathname={pathname} user={user} />
         <main className="app-page" id="main">
           {children}
         </main>
+        <PhoneTabBar modules={modules} pathname={pathname} menuOpen={drawerOpen} menuButtonRef={menuButtonRef} onOpenMenu={() => setDrawerOpen(true)} />
       </div>
     </div>
   );

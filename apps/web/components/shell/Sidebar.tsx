@@ -13,30 +13,33 @@ type Props = {
   /** In the mobile drawer the sidebar is always full width. */
   inDrawer?: boolean;
   onNavigate?: () => void;
+  /** In the drawer: the close (X) button in the sidebar header. */
+  onClose?: () => void;
 };
 
 /**
  * Sidebar from the canvas (Sidebar.dc.html): the groups the user holds a
- * permission in, each with its built links. Collapses to an icon rail on
- * desktop (remembered per browser).
+ * permission in, each with its built links. One group is open at a time (the
+ * current page's group on arrival); groups slide open and shut. Collapses to
+ * an icon rail on desktop (remembered per browser).
  */
-export function Sidebar({ modules, roleLabel, inDrawer = false, onNavigate }: Props) {
+export function Sidebar({ modules, roleLabel, inDrawer = false, onNavigate, onClose }: Props) {
   const pathname = usePathname();
   const [compact, setCompact] = useCompactSidebar();
-  const activeKey = modules.find((m) => m.links.some((l) => isNavCurrent(pathname, l)))?.key;
-  const [open, setOpen] = useState<Set<string>>(() => new Set(activeKey ? [activeKey] : []));
+  const activeKey = modules.find((m) => m.links.some((l) => isNavCurrent(pathname, l)))?.key ?? null;
+  const [open, setOpen] = useState<string | null>(activeKey);
+  // Moving to a page in another group opens that group (and closes the rest).
+  const [seenActive, setSeenActive] = useState(activeKey);
+  if (seenActive !== activeKey) {
+    setSeenActive(activeKey);
+    setOpen(activeKey);
+  }
   const expanded = inDrawer || !compact;
 
-  const toggle = (key: string) =>
-    setOpen((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+  const toggle = (key: string) => setOpen((current) => (current === key ? null : key));
 
   return (
-    <nav className={`sb${expanded ? '' : ' is-compact'}`} aria-label="Main menu">
+    <nav className={`sb${expanded ? '' : ' is-compact'}${inDrawer ? ' in-drawer' : ''}`} aria-label="Main menu">
       <div className="flex min-h-10 items-center gap-2.5 px-3.5 pt-4 pb-3">
         <Link href="/" className="flex min-w-0 items-center gap-2.5" aria-label="A1 360 home" onClick={onNavigate}>
           {/* The canvas logo: the white A1 emblem on the indigo sidebar. */}
@@ -49,6 +52,11 @@ export function Sidebar({ modules, roleLabel, inDrawer = false, onNavigate }: Pr
             </span>
           )}
         </Link>
+        {onClose && (
+          <button type="button" className="sb-close" aria-label="Close menu" onClick={onClose}>
+            <Icon name="close" className="ico ico-lg" />
+          </button>
+        )}
       </div>
 
       <div className="sb-scroll">
@@ -69,9 +77,9 @@ export function Sidebar({ modules, roleLabel, inDrawer = false, onNavigate }: Pr
               </Link>
             );
           }
-          const isOpen = open.has(mod.key);
+          const isOpen = open === mod.key;
           return (
-            <div key={mod.key}>
+            <div key={mod.key} className={`sb-mod${isOpen ? ' is-open' : ''}`}>
               <button
                 type="button"
                 className={`g-btn${active ? ' is-active' : ''}`}
@@ -84,8 +92,8 @@ export function Sidebar({ modules, roleLabel, inDrawer = false, onNavigate }: Pr
                   <path d="M9 6l6 6-6 6" />
                 </svg>
               </button>
-              {isOpen && (
-                <div className="flex flex-col gap-px pt-0.5 pb-1.5">
+              <div className={`sb-group${isOpen ? ' is-open' : ''}`} inert={!isOpen}>
+                <div className="sb-subs">
                   {mod.links.map((link) => (
                     <Link
                       key={link.href}
@@ -98,7 +106,7 @@ export function Sidebar({ modules, roleLabel, inDrawer = false, onNavigate }: Pr
                     </Link>
                   ))}
                 </div>
-              )}
+              </div>
             </div>
           );
         })}

@@ -1,8 +1,7 @@
 'use client';
 
-import type { RefObject } from 'react';
+import Link from 'next/link';
 import { isNavCurrent, type ResolvedNavModule } from '@a1/core/auth';
-import { Icon } from '@/components/ui/Icon';
 import type { ShellUser } from './AppShell';
 import { UserMenu } from './UserMenu';
 
@@ -10,8 +9,6 @@ type Props = {
   modules: ResolvedNavModule[];
   pathname: string;
   user: ShellUser;
-  menuButtonRef: RefObject<HTMLButtonElement | null>;
-  onOpenMenu: () => void;
 };
 
 /** Where the canvas breadcrumb differs from the sidebar label. */
@@ -27,14 +24,18 @@ function crumbsFor(modules: ResolvedNavModule[], pathname: string): string[] {
   return ['A1 360'];
 }
 
-/** Top bar from the canvas: menu button (mobile), breadcrumb, account menu. */
-export function TopBar({ modules, pathname, user, menuButtonRef, onOpenMenu }: Props) {
+/**
+ * Top bar from the canvas: breadcrumb and account menu. On phones the A-1 logo
+ * leads (the menu lives in the bottom tab bar).
+ */
+export function TopBar({ modules, pathname, user }: Props) {
   const crumbs = crumbsFor(modules, pathname);
   return (
     <header className="tb">
-      <button ref={menuButtonRef} type="button" className="btn btn-ghost btn-icon mobile-only" aria-label="Open menu" onClick={onOpenMenu}>
-        <Icon name="menu" className="ico ico-lg" />
-      </button>
+      <Link href="/" className="tb-logo mobile-only" aria-label="A1 360 home">
+        {/* eslint-disable-next-line @next/next/no-img-element -- the small static logo; no image optimisation needed */}
+        <img src="/a1-logo-white.png" alt="" width={26} height={26} />
+      </Link>
       <nav aria-label="Breadcrumb" className="crumbs">
         {crumbs.map((label, i) =>
           i === crumbs.length - 1 ? (
