@@ -18,6 +18,7 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Skip the API pass-through, Next.js assets and static files.
-  matcher: ['/((?!api/|_next/|favicon.ico|.*\\.(?:svg|png|jpg|ico|webp|txt)$).*)'],
+  // Skip the API pass-through, Next.js assets and static files, including the
+  // installable app's manifest, service worker and offline page (no data).
+  matcher: ['/((?!api/|_next/|favicon.ico|.*\\.(?:svg|png|jpg|ico|webp|txt|webmanifest|js|html)$).*)'],
 };
