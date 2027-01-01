@@ -13,7 +13,7 @@ const testDatabaseUrl = process.env.TEST_DATABASE_URL ?? fromFile;
 // path and every suite fails with "Cannot read properties of undefined (reading 'config')".
 export default defineConfig({
   test: {
-    include: ['packages/*/test/**/*.test.ts', 'apps/api/test/**/*.test.ts'],
+    include: ['packages/*/test/**/*.test.ts', 'apps/api/test/**/*.test.ts', 'apps/web/test/**/*.test.ts'],
     environment: 'node',
     // The database tests share one _test database and empty its tables, so
     // test files run one after another (the whole suite still takes seconds).
